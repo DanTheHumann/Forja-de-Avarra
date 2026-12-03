@@ -6,6 +6,7 @@ import { saveToStorage, loadFromStorage, hasSave, deleteSave } from '../game/sav
 import { item } from '../content/items';
 import { HUD } from './HUD';
 import { InventoryPanel, ChestPanel, ForgePanel, BestiaryPanel, MapPanel, LorePanel, EndingPanel, type HoverFn } from './Panels';
+import { ArtGallery } from './ArtGallery';
 import { DevPanel } from './DevPanel';
 import { TouchControls } from './TouchControls';
 import { AudioEngine } from '../engine/audio';
@@ -79,6 +80,7 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
   const [, force] = useReducer((x: number) => x + 1, 0);
   const [hover, setHover] = useState<{ s: ItemStack; x: number; y: number } | null>(null);
   const [devOpen, setDevOpen] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const mouse = useRef({ x: 0, y: 0 });
   const [touch, setTouch] = useState(isTouch);
   const [muted, setMuted] = useState(audio.muted);
@@ -226,7 +228,8 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
           {panel === 'ending' && <EndingPanel game={game} />}
         </div>
       )}
-      {devOpen && <DevPanel game={game} onClose={() => setDevOpen(false)} />}
+      {devOpen && <DevPanel game={game} onClose={() => setDevOpen(false)} onGallery={() => setGalleryOpen(true)} />}
+      {galleryOpen && <ArtGallery onClose={() => setGalleryOpen(false)} />}
       {hover && !game.ui.held && (
         <div className="tooltip" style={{ left: Math.min(hover.x + 16, window.innerWidth - 300), top: Math.min(hover.y + 16, window.innerHeight - 260) }}>
           <ItemTooltipBody stack={hover.s} compare={compare} />

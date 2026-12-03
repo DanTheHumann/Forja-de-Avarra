@@ -216,3 +216,18 @@ html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent
   .bossbar { top: 34px; }
   .touch-hint { bottom: 150px; }
 }
+
+/* galeria da nova direção artística (modo de testes) */
+.gallery { position: absolute; inset: 12px; overflow-y: auto; background: rgba(24,18,16,0.97); border: 2px solid #8a5a34; border-radius: 8px; padding: 12px 16px; z-index: 60; color: #f0e2c4; }
+.gallery h2 { color: #f0c454; }
+.gallery h4 { color: #e8b04a; margin: 14px 0 6px; }
+.gallery-scene { image-rendering: pixelated; border: 2px solid #5c3a22; border-radius: 4px; max-width: 100%; }
+.gallery-entry { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0; padding: 8px; background: rgba(255,240,210,0.04); border-radius: 6px; }
+.gallery-name { width: 110px; flex: none; font-weight: bold; color: #f6cba2; }
+.gallery-clips { display: flex; flex-wrap: wrap; gap: 10px; }
+.gallery-clips figure { margin: 0; text-align: center; }
+.gallery-clips canvas { image-rendering: pixelated; border-radius: 3px; display: block; }
+.gallery-clips figcaption { font-size: 11px; opacity: 0.8; margin-top: 3px; }
+.gallery-swatches .swatch-row { display: flex; align-items: center; gap: 2px; margin: 2px 0; }
+.gallery-swatches .swatch-row b { width: 80px; font-weight: normal; }
+.gallery-swatches .swatch-row span { width: 22px; height: 16px; display: inline-block; border-radius: 2px; }

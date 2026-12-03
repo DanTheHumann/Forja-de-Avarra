@@ -5,7 +5,7 @@ import { CREATURES } from '../content/creatures';
 import { ESSENCES, essenceItemId } from '../content/essences';
 import { SURFACE, CAVE, DEEP, ABYSS, GUARANTEED_RUIN, GUARANTEED_DESCENT, GUARANTEED_ABYSS, NEST, TITAN_ARENA, GUARANTEED_BURIED, GUARANTEED_CRYSTAL, GUARANTEED_KEEP, GUARANTEED_FOCI, ALTAR_CRYSTAL, ALTAR_ABYSS, ALTAR_CORRUPT, SANCTUARY, SANCT_R } from '../world/worldgen';
 
-export function DevPanel({ game, onClose }: { game: Game; onClose: () => void }) {
+export function DevPanel({ game, onClose, onGallery }: { game: Game; onClose: () => void; onGallery?: () => void }) {
   const items = allItems();
   const [itemId, setItemId] = useState('madeira');
   const [count, setCount] = useState(10);
@@ -38,6 +38,11 @@ export function DevPanel({ game, onClose }: { game: Game; onClose: () => void })
         <label><input type="checkbox" checked={d.god} onChange={() => toggle('god')} /> invencível</label>
         <label><input type="checkbox" checked={d.fullMap} onChange={() => toggle('fullMap')} /> ver tudo</label>
       </div>
+      {onGallery && (
+        <div className="dev-row">
+          <button className="primary" onClick={onGallery}>🎨 Galeria de arte (nova direção)</button>
+        </div>
+      )}
       <h4>Gerar item</h4>
       <div className="dev-row">
         <select value={itemId} onChange={(e) => setItemId(e.target.value)}>

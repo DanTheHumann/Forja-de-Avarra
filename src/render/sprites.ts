@@ -2,6 +2,10 @@
 import { O, G, objDef } from '../content/tiles';
 import { item, MATERIALS } from '../content/items';
 import { hash2 } from '../engine/rng';
+import { danielSprite, type DanielDir } from './art/sprites/daniel';
+import { creatureSprite, hasNewCreatureArt } from './art/sprites/creatures';
+import { grassTile, treeSprite, rockSprite, TREE_ART, ROCK_ART } from './art/sprites/nature';
+import { forgeArt, nexusArt, FORGE_ART, NEXUS_ART } from './art/sprites/structures';
 
 type Ctx = CanvasRenderingContext2D;
 const cache = new Map<string, HTMLCanvasElement>();
@@ -72,6 +76,7 @@ export function whiteOf(src: HTMLCanvasElement, key: string, color = '#ffffff'):
 
 // ---------------- Chão ----------------
 export function groundSprite(id: number, variant: number, frame = 0): HTMLCanvasElement {
+  if (id === G.GRASS) return grassTile(variant); // nova direção artística (Estilo 4)
   return cached(`g:${id}:${variant}:${frame}`, 16, 16, (ctx) => {
     const seed = id * 1000 + variant * 17;
     const rnd = (x: number, y: number, s = 0) => hash2(seed + s, x, y) / 4294967296;
@@ -176,20 +181,12 @@ function speckles(ctx: Ctx, color: string, v: number, n: number) {
 }
 
 /** Sprite de objeto. Retorna canvas e deslocamento vertical (para objetos altos). */
-export function objSprite(id: number, variant = 0, frame = 0): { img: HTMLCanvasElement; oy: number } {
+export function objSprite(id: number, variant = 0, frame = 0): { img: HTMLCanvasElement; oy: number; ox?: number } {
   const v = variant % 3;
   switch (id) {
     case O.TREE:
-      return { oy: -14, img: cached(`o:tree:${v}`, 16, 30, (ctx) => {
-        px(ctx, 6, 18, '#6a4424', 4, 12);
-        px(ctx, 6, 18, '#835430', 2, 12);
-        const leaf = ['#2f7a2e', '#3a8a34', '#2a6a2a'][v];
-        disk(ctx, 8, 10, 7.5, (dx, dy) => (dx + dy < -4 ? shade(leaf, 0.25) : dx + dy > 5 ? shade(leaf, -0.3) : leaf));
-        for (let i = 0; i < 6; i++) {
-          const h = hash2(v, i, 8);
-          px(ctx, 3 + (h % 10), 4 + ((h >>> 8) % 10), shade(leaf, -0.2));
-        }
-      }) };
+      // nova direção artística (Estilo 4)
+      return { oy: TREE_ART.oy, ox: TREE_ART.ox, img: treeSprite(v) };
     case O.PINE:
       return { oy: -14, img: cached(`o:pine:${v}`, 16, 30, (ctx) => {
         px(ctx, 7, 22, '#5a3a20', 2, 8);
@@ -234,10 +231,8 @@ export function objSprite(id: number, variant = 0, frame = 0): { img: HTMLCanvas
       }) };
     case O.BOULDER:
     case O.COPPER_ROCK:
-      return { oy: 0, img: cached(`o:rock:${id}:${v}`, 16, 16, (ctx) => {
-        disk(ctx, 8, 9, 6.8, (dx, dy) => (dx + dy < -4 ? '#b0b0b8' : dx + dy > 4 ? '#606068' : '#8c8c94'));
-        if (id === O.COPPER_ROCK) speckles(ctx, '#d07a30', v, 4);
-      }) };
+      // nova direção artística (Estilo 4)
+      return { oy: ROCK_ART.oy, ox: ROCK_ART.ox, img: rockSprite(v, id === O.COPPER_ROCK ? 'copper' : undefined) };
     case O.CAVE_ENTRANCE:
       return { oy: 0, img: cached('o:ent', 16, 16, (ctx) => {
         disk(ctx, 8, 8, 7.5, (dx, dy) => (dy < -4 ? '#7a6a5a' : '#5a4a3a'));
@@ -677,160 +672,17 @@ export function cropSprite(type: 'trigo' | 'baga', stage: number): HTMLCanvasEle
   });
 }
 
-/** Forja (3x2 tiles, desenhada com 10px de sobra em cima) */
-export function forgeSprite(active: boolean, frame: number): HTMLCanvasElement {
-  return cached(`forge:${active}:${frame}`, 48, 42, (ctx) => {
-    const st = active ? '#7a7a8a' : '#5a5a62';
-    px(ctx, 2, 10, shade(st, -0.3), 44, 32);
-    px(ctx, 3, 11, st, 42, 30);
-    for (let y = 14; y < 40; y += 5) {
-      px(ctx, 3, y, shade(st, -0.25), 42, 1);
-      const off = (y / 5) % 2 ? 6 : 0;
-      for (let x = 3 + off; x < 45; x += 12) px(ctx, x, y, shade(st, -0.25), 1, 5);
-    }
-    // telhado
-    px(ctx, 0, 4, active ? '#8a3a2a' : '#5a3a30', 48, 7);
-    px(ctx, 4, 0, active ? '#a04a3a' : '#6a4a40', 40, 4);
-    // chaminé
-    px(ctx, 36, 0, '#4a4a52', 6, 8);
-    // boca da forja
-    px(ctx, 6, 22, '#1a1010', 16, 14);
-    if (active) {
-      px(ctx, 8, 28 + frame, '#ff7020', 12, 8 - frame);
-      px(ctx, 10, 31, '#ffd040', 8, 4);
-    } else px(ctx, 8, 32, '#3a2a20', 12, 4);
-    // bigorna
-    px(ctx, 28, 28, '#303038', 12, 4);
-    px(ctx, 31, 32, '#303038', 6, 4);
-    px(ctx, 26, 28, '#404048', 3, 2);
-    px(ctx, 28, 28, '#505060', 12, 1);
-    // runas
-    const rune = active ? '#60e0ff' : '#3a4a50';
-    px(ctx, 24, 15, rune, 2, 2);
-    px(ctx, 30, 15, rune, 2, 2);
-    px(ctx, 36, 15, rune, 2, 2);
-  });
-}
-
-export function nexusSprite(active: boolean, frame: number): HTMLCanvasElement {
-  return cached(`nexus:${active}:${frame}`, 16, 34, (ctx) => {
-    px(ctx, 2, 28, '#5a5a6a', 12, 6);
-    px(ctx, 3, 27, '#7a7a8a', 10, 2);
-    const core = active ? (frame ? '#80f0ff' : '#60d0ff') : '#40506a';
-    const dark = active ? '#3080c0' : '#2a3040';
-    const oy = active ? frame : 2;
-    for (let y = 0; y < 20; y++) {
-      const w = y < 10 ? 1 + Math.floor(y / 2) : 1 + Math.floor((20 - y) / 2);
-      px(ctx, 8 - w, 4 + y + oy, dark, w * 2, 1);
-      px(ctx, 8 - w + 1, 4 + y + oy, core, Math.max(1, w - 1), 1);
-    }
-    if (active) px(ctx, 7, 8 + oy, '#ffffff', 2, 3);
-  });
-}
+/** Forja e Nexus — nova direção artística (Estilo 4). Ver render/art/sprites/structures.ts */
+export const forgeSprite = forgeArt;
+export const nexusSprite = nexusArt;
+export { FORGE_ART, NEXUS_ART };
 
 // ---------------- Personagens ----------------
-/**
- * Daniel — protagonista. Pixel art baseada na arte original do autor:
- * cabelo castanho bagunçado, capa vermelha com broche dourado, camisa creme,
- * cinto de couro, luvas, calça escura, botas e mochila.
- */
-const DANIEL_PAL: Record<string, string> = {
-  d: '#3e200c', h: '#6e3c1a', H: '#a0622e',
-  s: '#f2c49a', S: '#d49a70', e: '#2a1a10',
-  r: '#b23a28', R: '#7a2216', g: '#e8b840',
-  c: '#ecdfc0', C: '#c4b08a', l: '#7a4a26',
-  b: '#5e3618', B: '#e0b040', p: '#4a2e1c', o: '#2a180c',
-  k: '#a87444', K: '#6e4824',
-};
-const DANIEL_BODY: Record<'down' | 'up' | 'side', string[]> = {
-  down: [
-    '....dhhhhd....',
-    '...dhHhhHhd...',
-    '..dhhhHhhHhd..',
-    '..dhhhhhhhhd..',
-    '..dhshhhhshd..',
-    '...hssssssh...',
-    '...sesssses...',
-    '...Sssssssss..',
-    '.....SssS.....',
-    '...rrrggrrr...',
-    '..rRccCcccRr..',
-    '..lrccCcccrl..',
-    '..lrbbBBbbrl..',
-    '...Rpppppp R..',
-  ],
-  up: [
-    '....dhhhhd....',
-    '...dhHhhHhd...',
-    '..dhhhHhhHhd..',
-    '..dhhhhhhhhd..',
-    '..dhhhHhhhhd..',
-    '...dhhhhhhd...',
-    '...dhhhhhhd...',
-    '....dhhhhd....',
-    '.....SssS.....',
-    '...rrrrrrrr...',
-    '..rRkkkkkkRr..',
-    '..lrkKkkKkrl..',
-    '..lRkkkkkkRl..',
-    '...RrrrrrrR...',
-  ],
-  side: [
-    '.....dhhhd....',
-    '....dhHhhhd...',
-    '...dhhhHhhhd..',
-    '..dhhhhhhhhd..',
-    '..dhhhhhhsh...',
-    '..dhhhhsssss..',
-    '...dhhhssess..',
-    '...dhhSsssss..',
-    '.....SsssS....',
-    '...rrrrgcc....',
-    '..kRrcccccc...',
-    '..kKrcclcc....',
-    '..kRbbbBbb....',
-    '...Rpppppp....',
-  ],
-};
-const DANIEL_LEGS: Record<'down' | 'up' | 'side', string[][]> = {
-  down: [
-    ['....pp..pp....', '....pp..pp....', '....oo..oo....'],
-    ['....pp..pp....', '....oo..pp....', '........oo....'],
-    ['....pp..pp....', '....pp..oo....', '....oo........'],
-  ],
-  up: [
-    ['....pp..pp....', '....pp..pp....', '....oo..oo....'],
-    ['....pp..pp....', '....oo..pp....', '........oo....'],
-    ['....pp..pp....', '....pp..oo....', '....oo........'],
-  ],
-  side: [
-    ['.....pp.pp....', '.....pp.pp....', '.....oo.ooo...'],
-    ['....pp...pp...', '...pp.....pp..', '...oo.....ooo.'],
-    ['.....pppp.....', '......pp......', '......ooo.....'],
-  ],
-};
-
-export type DanielDir = 'down' | 'up' | 'side';
-
-export function playerSprite(frame: number, dir: DanielDir = 'side'): HTMLCanvasElement {
-  const key = `daniel:${dir}:${frame}`;
-  let c = cache.get(key);
-  if (!c) {
-    const rows = [...DANIEL_BODY[dir], ...DANIEL_LEGS[dir][frame]].map((r) => r.replace(/ /g, '.'));
-    c = fromMap(rows, DANIEL_PAL);
-    cache.set(key, c);
-  }
-  return c;
-}
+/** Daniel — nova direção artística (Estilo 4). Ver render/art/sprites/daniel.ts */
+export type { DanielDir };
+export const playerSprite = danielSprite;
 
 const MOBS: Record<string, { rows: string[][]; pal: Record<string, string> }> = {
-  goblin: {
-    pal: { g: '#6aa040', G: '#4a7a30', e: '#ffe040', r: '#7a5a3a', d: '#5a4028', k: '#202010' },
-    rows: [
-      ['g..gggggg..g', 'gg.gggggg.gg', '.ggggegkegg.', '..gggggggg..', '...gGkkGg...', '..rrrrrrrr..', '.g.rrrrrr.g.', '...rrrrrr...', '...dd..dd...', '...gg..gg...'],
-      ['g..gggggg..g', 'gg.gggggg.gg', '.ggggegkegg.', '..gggggggg..', '...gGkkGg...', '..rrrrrrrr..', '.g.rrrrrr.g.', '...rrrrrr...', '..dd....dd..', '..gg....gg..'],
-    ],
-  },
   arqueiro: {
     pal: { g: '#6aa040', G: '#4a7a30', e: '#ffe040', r: '#3a5a3a', h: '#2a4a2a', d: '#5a4028', k: '#202010' },
     rows: [
@@ -852,13 +704,6 @@ const MOBS: Record<string, { rows: string[][]; pal: Record<string, string> }> = 
       ['.........ll.....', '......lllbbl....', '...llbbbbbbbbb..', '..lbbbbbbbbbbeb.', '.BbbbbbbbbbbbbnN', '.BBbbbbbbbbbbtt.', '..BBBBBBBBBBB...', '.kk..kk..kk..kk.', 'kk....kk.kk...kk'],
     ],
   },
-  ovelhaca: {
-    pal: { f: '#f2e6c8', F: '#d4c4a0', m: '#b08a5a', h: '#5a4030', s: '#ecd0b8', p: '#e89090', e: '#2a2020', l: '#4a3a30' },
-    rows: [
-      ['..ffff........', '.ffmfff..hh...', 'fffffffffhsh..', 'ffmffffffssse.', 'fffffmffffspp.', '.FfffffffFF...', '..FFFFFFFF....', '..l.l...l.l...', '..l.l...l.l...'],
-      ['..ffff........', '.ffmfff..hh...', 'fffffffffhsh..', 'ffmffffffssse.', 'fffffmffffspp.', '.FfffffffFF...', '..FFFFFFFF....', '.l..l..l..l...', '.l..l..l..l...'],
-    ],
-  },
   escaravelho: {
     pal: { c: '#c07a3a', C: '#7a4a20', h: '#f0b070', l: '#3a2a1a', e: '#ff6030' },
     rows: [
@@ -873,13 +718,6 @@ MOBS.hobgoblin = {
   rows: [
     ['..o..oooo..o..', '..oo.oooo.oo..', '...ooeokeoo...', '...oooooooo...', '...oOtkktOo...', '..aaallllaaa..', '.oaAaaaaaaAao.', '.o.aAaaaaAa.o.', '...bbbbbbbb...', '...aaa..aaa...', '...AA....AA...', '..bbb....bbb..'],
     ['..o..oooo..o..', '..oo.oooo.oo..', '...ooeokeoo...', '...oooooooo...', '...oOtkktOo...', '..aaallllaaa..', '.oaAaaaaaaAao.', '.o.aAaaaaAa.o.', '...bbbbbbbb...', '..aaa....aaa..', '..AA......AA..', '.bbb......bbb.'],
-  ],
-};
-MOBS.cocatriz = {
-  pal: { c: '#d03828', w: '#f0e6cc', W: '#c8b890', b: '#8a5a30', B: '#5e3a1c', y: '#e0a030', e: '#202020', t: '#6a8a5a', T: '#4a6a3a' },
-  rows: [
-    ['.......cc...', '......cwwc..', '......wwew..', '.....Wwwwyy.', 'tT..wwwwww..', 'T.Twbbbwww..', 'T..bbBbwww..', '.TTWbbbWW...', '.....y..y...', '....yy.yy...'],
-    ['.......cc...', '......cwwc..', '......wwew..', '.....Wwwwyy.', 'tT..wwwwww..', 'T.Twbbbwww..', 'T..bbBbwww..', '.TTWbbbWW...', '....y...y...', '...yy..yy...'],
   ],
 };
 MOBS.golem = {
@@ -965,6 +803,7 @@ MOBS.nucleo = {
 };
 
 export function mobSprite(kind: string, frame: number): HTMLCanvasElement {
+  if (hasNewCreatureArt(kind)) return creatureSprite(kind, frame); // nova direção artística (Estilo 4)
   const key = `mob:${kind}:${frame}`;
   let c = cache.get(key);
   if (!c) {

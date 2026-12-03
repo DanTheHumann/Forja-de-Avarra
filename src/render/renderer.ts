@@ -4,7 +4,10 @@ import { O, G, objDef, groundDef } from '../content/tiles';
 import { item, RARITY_INFO, MATERIALS } from '../content/items';
 import { hash2 } from '../engine/rng';
 import { tileKey } from '../world/world';
-import { groundSprite, objSprite, cropSprite, forgeSprite, nexusSprite, playerSprite, mobSprite, whiteOf, itemIcon, bagSprite } from './sprites';
+import { groundSprite, objSprite, cropSprite, forgeSprite, nexusSprite, playerSprite, mobSprite, whiteOf, itemIcon, bagSprite, FORGE_ART, NEXUS_ART } from './sprites';
+import { hasNewCreatureArt } from './art/sprites/creatures';
+import { drawShadow } from './art/shadow';
+import { ANIM, frameAt } from './art/anim';
 
 const FLAT = new Set<number>([O.TALL_GRASS, O.FLOWER, O.CROP, O.RUBBLE, O.CAVE_ENTRANCE, O.LADDER_UP, O.DESCENT, O.CONV_E, O.CONV_S, O.CONV_W, O.CONV_N, O.WEB]);
 
@@ -100,7 +103,7 @@ export class Renderer {
         items.push({
           y: y + 1,
           draw: () => {
-            ctx.drawImage(sp.img, sx(x), sy(y) + sp.oy * scale, S * (sp.img.width / 16), sp.img.height * scale);
+            ctx.drawImage(sp.img, sx(x) + (sp.ox ?? 0) * scale, sy(y) + sp.oy * scale, sp.img.width * scale, sp.img.height * scale);
             if (objDef(oid).machine) {
               const st = g.machineStatus(x, y);
               ctx.fillStyle = st === 'on' ? '#60ff80' : st === 'idle' ? '#ffc040' : '#ff4040';
@@ -137,14 +140,18 @@ export class Renderer {
     if (L === SURFACE) {
       items.push({
         y: FORGE_ORIGIN.y + 2,
-        draw: () => ctx.drawImage(forgeSprite(g.forge.active && !g.forge.weakened, anim), sx(FORGE_ORIGIN.x), sy(FORGE_ORIGIN.y) - 10 * scale, 48 * scale, 42 * scale),
+        draw: () => {
+          const img = forgeSprite(g.forge.active && !g.forge.weakened, frameAt(g.elapsed, ANIM.fxFps, FORGE_ART.frames));
+          ctx.drawImage(img, sx(FORGE_ORIGIN.x) + FORGE_ART.ox * scale, sy(FORGE_ORIGIN.y) + FORGE_ART.oy * scale, img.width * scale, img.height * scale);
+        },
       });
       items.push({
         y: NEXUS_POS.y + 1,
         draw: () => {
           const active = g.forge.active && !g.forge.weakened;
-          ctx.drawImage(nexusSprite(active, anim), sx(NEXUS_POS.x), sy(NEXUS_POS.y) - 18 * scale, 16 * scale, 34 * scale);
-          if (g.forge.active && g.forge.nexusHp < g.forge.nexusMax) this.bar(sx(NEXUS_POS.x), sy(NEXUS_POS.y) - 20 * scale, S, g.forge.nexusHp / g.forge.nexusMax, '#60d0ff');
+          const img = nexusSprite(active, frameAt(g.elapsed, 4, NEXUS_ART.frames));
+          ctx.drawImage(img, sx(NEXUS_POS.x) + NEXUS_ART.ox * scale, sy(NEXUS_POS.y) + NEXUS_ART.oy * scale, img.width * scale, img.height * scale);
+          if (g.forge.active && g.forge.nexusHp < g.forge.nexusMax) this.bar(sx(NEXUS_POS.x), sy(NEXUS_POS.y) + (NEXUS_ART.oy - 2) * scale, S, g.forge.nexusHp / g.forge.nexusMax, '#60d0ff');
         },
       });
     }
@@ -383,8 +390,12 @@ export class Renderer {
     const g = this.game;
     const moving = Math.abs(m.kbx) + Math.abs(m.kby) > 0.2 || m.state === 'chase' || m.state === 'wander' || m.state === 'lunge' || m.state === 'circle' || m.fear > 0;
     const b = m.boss;
-    const frame = m.def.ai === 'static' ? Math.floor(m.animT * 3) % 2 : moving || (b && b.attack === 'none' && b.stun <= 0) ? Math.floor(m.animT * 6) % 2 : 0;
+    const newArt = hasNewCreatureArt(m.def.sprite);
+    const frame = newArt
+      ? moving ? 2 + frameAt(m.animT, ANIM.walkFps, ANIM.walkFrames) : frameAt(m.animT + m.uid * 0.37, ANIM.idleFps, ANIM.idleFrames)
+      : m.def.ai === 'static' ? Math.floor(m.animT * 3) % 2 : moving || (b && b.attack === 'none' && b.stun <= 0) ? Math.floor(m.animT * 6) % 2 : 0;
     const img = mobSprite(m.def.sprite, frame);
+    const flashKey = `${newArt ? 'v2:' : ''}${m.def.sprite}:${frame}`;
     const k = (m.def.scale ?? 1) * (m.tamed && m.tamed.grow > 0 ? 0.65 : 1);
     const w = img.width * scale * k;
     const h = img.height * scale * k;
@@ -424,20 +435,23 @@ export class Renderer {
     if (b?.attack === 'volley') this.zone(sx(m.x), sy(m.y), 1 * S, 1 - b.t / 0.6, 'rgba(220,190,255,0.3)');
     if (b && m.def.id === 'tita' && b.attack === 'slam') this.zone(sx(m.x), sy(m.y), 3.2 * S, 1 - b.t / (b.phase === 2 ? 0.8 : 1));
     // sombra
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.beginPath();
-    ctx.ellipse(sx(m.x), sy(m.y) + m.r * S, w * 0.35, 3 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (newArt) drawShadow(ctx, sx(m.x), sy(m.y) + m.r * S - scale, (img.width * 0.62) * k, scale);
+    else {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(sx(m.x), sy(m.y) + m.r * S, w * 0.35, 3 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     ctx.translate(X + w / 2, Y);
     if (m.facing < 0) ctx.scale(-1, 1);
     if (m.def.id === 'espectro') ctx.globalAlpha = 0.65 + Math.sin(m.animT * 4) * 0.15;
     ctx.drawImage(img, -w / 2, 0, w, h);
     ctx.globalAlpha = 1;
-    if (m.flash > 0) ctx.drawImage(whiteOf(img, `${m.def.sprite}:${frame}`), -w / 2, 0, w, h);
+    if (m.flash > 0) ctx.drawImage(whiteOf(img, flashKey), -w / 2, 0, w, h);
     else if (m.state === 'windup') {
       ctx.globalAlpha = 0.45;
-      ctx.drawImage(whiteOf(img, `${m.def.sprite}:${frame}`, '#ff3030'), -w / 2, 0, w, h);
+      ctx.drawImage(whiteOf(img, flashKey, '#ff3030'), -w / 2, 0, w, h);
       ctx.globalAlpha = 1;
     }
     // arma do goblin
@@ -572,7 +586,8 @@ export class Renderer {
     const g = this.game;
     const p = g.player;
     const ctx = this.ctx;
-    const fi = p.moving ? 1 + (Math.floor(p.walkT * 8) % 2) : 0;
+    // quadros do Daniel: 0–1 parado (respiração), 2–5 caminhada
+    const fi = p.moving ? 2 + frameAt(p.walkT, ANIM.walkFps, ANIM.walkFrames) : frameAt(g.elapsed, ANIM.idleFps, ANIM.idleFrames);
     const sa = Math.sin(p.aim);
     const dir = sa > 0.6 ? 'down' : sa < -0.6 ? 'up' : 'side';
     const walk = playerSprite(fi, dir);
@@ -581,10 +596,7 @@ export class Renderer {
     const h = walk.height * scale;
     const cx = sx(p.x);
     const footY = sy(p.y) + p.r * S;
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(cx, footY, w * 0.32, 3 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
+    drawShadow(ctx, cx, footY - scale, 12, scale);
 
     const stack = g.selectedStack;
     const d = stack ? item(stack.id) : null;
@@ -628,7 +640,7 @@ export class Renderer {
     if (!blink) ctx.drawImage(walk, -w / 2, -h, w, h);
     if (p.hurtT > 0) {
       ctx.globalAlpha = 0.55;
-      ctx.drawImage(whiteOf(walk, `daniel:${dir}:${fi}`, '#ff6060'), -w / 2, -h, w, h);
+      ctx.drawImage(whiteOf(walk, `daniel2:${dir}:${fi}`, '#ff6060'), -w / 2, -h, w, h);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -730,7 +742,7 @@ export class Renderer {
       ctx.globalAlpha = 0.55;
       if (d.place !== undefined) {
         const sp = objSprite(d.place, 0, 0);
-        ctx.drawImage(sp.img, sx(tx), sy(ty) + sp.oy * g.cam.scale, S, sp.img.height * g.cam.scale);
+        ctx.drawImage(sp.img, sx(tx) + (sp.ox ?? 0) * g.cam.scale, sy(ty) + sp.oy * g.cam.scale, sp.img.width * g.cam.scale, sp.img.height * g.cam.scale);
       } else if (d.placeGround !== undefined) ctx.drawImage(groundSprite(d.placeGround, 0), sx(tx), sy(ty), S, S);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = ok ? '#70ff70' : '#ff5050';

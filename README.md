@@ -142,6 +142,17 @@ Distribuidor e filtro de automação, os biomas restantes do GDD (pântano, dese
 
 `npm run build` e depois embutir `dist/assets/*.js` e `*.css` em um único HTML (`artifact/forja-de-avarra.html`).
 
+## Direção artística (Estilo 4) — em transição
+
+A arte está migrando para a direção do *Concept Board — Estilo 4* (pixel art medieval quente, contornos seletivos, luz de cima e da esquerda). Tudo continua gerado por código em Canvas 2D.
+
+- `src/render/art/palette.ts` — paleta oficial: rampas de 5 tons por material, contorno (`INK`), direção da luz, sombras.
+- `src/render/art/pixel.ts` — `PixelGrid`: primitivas (retângulo, linha, elipse com luz, polígono, matriz de caracteres), contorno seletivo, luz de borda, sombra de contato e pontilhado ordenado.
+- `src/render/art/cache.ts` — cache de sprites: cada sprite é desenhado uma vez e reaproveitado como canvas.
+- `src/render/art/anim.ts` / `shadow.ts` — proporções, velocidades e quadros de animação; sombra projetada em pixel.
+- `src/render/art/sprites/` — sprites já migrados: Daniel, Ovelhaca, Cocatriz, Goblin, Árvore, Pedra, Grama, Forja e Nexus.
+- **Galeria**: modo de testes (F1) → *Galeria de arte*: sprites lado a lado, em todas as direções, animações e escalas, uma cena de amostra e a paleta.
+
 ## Estrutura
 
 ```
@@ -149,7 +160,7 @@ src/engine   loop-agnóstico: RNG, ruído, colisão, input
 src/content  dados: tiles, itens, modificadores, essências, criaturas, receitas, loot
 src/world    geração procedural e gerenciamento de chunks
 src/game     regras: jogo, IA, equipamento, inventário, fabricação, save
-src/render   sprites procedurais e renderizador Canvas
+src/render   sprites procedurais e renderizador Canvas (render/art: nova direção artística)
 src/ui       React: HUD, painéis, modo de testes
 tests/       vitest
 ```
