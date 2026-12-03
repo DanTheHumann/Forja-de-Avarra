@@ -54,14 +54,14 @@ describe('durabilidade, reparo e reciclagem', () => {
   it('reparo restaura durabilidade preservando modificador e essência', () => {
     const rng = new Rng(5);
     const s = createGear('sword_cobre', rng, { rarity: 'incomum', modifier: 'keen' });
-    insertEssence(s, 'lobo');
+    insertEssence(s, 'javaporco');
     s.gear!.durability = 0;
     expect(gearStats(s)!.broken).toBe(true);
     expect(repairCost(s)![0].id).toBe('lingote_cobre');
     applyRepair(s);
     expect(s.gear!.durability).toBe(s.gear!.maxDurability);
     expect(s.gear!.modifier).toBe('keen');
-    expect(s.gear!.essence).toBe('lobo');
+    expect(s.gear!.essence).toBe('javaporco');
     expect(repairCost(s)).toBeNull();
   });
 

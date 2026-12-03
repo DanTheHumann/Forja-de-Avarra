@@ -279,6 +279,18 @@ export function ForgePanel({ game, onHover }: { game: Game; onHover: HoverFn }) 
             </div>
           </div>
         )}
+        {f.active && (
+          <div className="ritual">
+            <div>
+              <b>Defesa da Forja</b> — opcional. Com as invasões ligadas, hordas de goblins e hobgoblins atacam o Nexus a cada poucas noites, com aviso às 17h. Torres gastam munição de verdade: abasteça com [E], um baú vizinho, a Oficina de Munição ou o Armazém Rúnico.
+              <div className="small">Horda nº {game.defense.wave + 1}{game.defense.active ? ' — em andamento' : game.defense.warned ? ' — chega às 20h' : ''}</div>
+              <div className="row-btns">
+                <button className={game.defense.enabled ? 'primary' : ''} onClick={() => game.setInvasions(!game.defense.enabled)}>Invasões: {game.defense.enabled ? 'ligadas' : 'desligadas'}</button>
+                <button className="danger" disabled={!!game.canStartInvasion()} onClick={() => { game.setPanel('none'); game.startInvasion(); }}>Chamar a horda agora</button>
+              </div>
+            </div>
+          </div>
+        )}
         {f.level === 3 && (
           <div className="ritual">
             <div>

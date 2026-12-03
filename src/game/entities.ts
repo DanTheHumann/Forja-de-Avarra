@@ -54,6 +54,8 @@ export interface Player {
   spinHits: Map<number, number>;
   /** janela de contra-ataque (Essência do Cavaleiro) */
   ripT: number;
+  /** inimigos já atropelados neste rolamento (Essência de Javaporco) */
+  rollHits: Set<number>;
 }
 
 /** Arma arremessada que retorna (chakram) ou é puxada de volta (maça). */
@@ -160,6 +162,20 @@ export interface Mob {
   trial?: boolean;
   /** Eco fortalecido de um chefe (pós-jogo) */
   echo?: boolean;
+  /** Cocatriz: momento em que a névoa volta a ficar disponível */
+  cloudCd?: number;
+  /** Javaporco: investida em curso, atordoamento e visita às plantações */
+  charging?: boolean;
+  stunT?: number;
+  cropT?: { x: number; y: number; t: number } | null;
+  cropCd?: number;
+  /** guarda de acampamento goblin */
+  campKey?: string;
+  campHome?: { x: number; y: number };
+  /** veterania 0..3: mais vida e dano, elmo visível */
+  rank?: number;
+  /** ângulo do escudo do hobgoblin */
+  guardAng?: number;
 }
 
 export interface Projectile {

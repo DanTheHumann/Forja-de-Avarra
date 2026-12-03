@@ -1,11 +1,15 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { Game } from '../game/game';
 import type { Action } from '../engine/input';
 
 /** Controles de toque: joystick à esquerda, ações à direita. Mira automática no inimigo mais próximo. */
 export function TouchControls({ game }: { game: Game }) {
   const base = useRef<HTMLDivElement>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const knobEl = useRef<HTMLDivElement>(null);
+  // move o botão direto no DOM: evita re-renderizar o React a cada toque
+  const setKnob = (k: { x: number; y: number }) => {
+    if (knobEl.current) knobEl.current.style.transform = `translate(${k.x}px, ${k.y}px)`;
+  };
   const inp = game.input;
   if (!inp) return null;
 
@@ -64,7 +68,7 @@ export function TouchControls({ game }: { game: Game }) {
         onPointerUp={endJoy}
         onPointerCancel={endJoy}
       >
-        <div className="knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
+        <div ref={knobEl} className="knob" />
       </div>
       <div className="tbtns">
         {btn('E', 'Interagir', act('interact'))}

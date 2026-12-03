@@ -6,7 +6,7 @@ import type { Bag, Tamed } from './entities';
 import { CREATURES } from '../content/creatures';
 import { hasItem } from '../content/items';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const SAVE_KEY = 'forja-de-avarra:save';
 
 export interface SavedAnimal {
@@ -16,6 +16,20 @@ export interface SavedAnimal {
   layer: number;
   hp: number;
   tamed: Tamed;
+}
+
+export interface SavedDrop {
+  x: number;
+  y: number;
+  layer: number;
+  stack: ItemStack;
+}
+
+/** v8: itens no chão e campos das fases de reconciliação (opcionais). */
+export interface SaveV8 extends Omit<SaveV7, 'version'> {
+  version: 8;
+  drops: SavedDrop[];
+  extra?: Record<string, unknown>;
 }
 
 export interface SaveV7 extends Omit<SaveV6, 'version'> {
@@ -85,7 +99,7 @@ export interface SaveV1 {
   objectives: string[];
 }
 
-type AnySave = SaveV1 | SaveV2 | SaveV3 | SaveV4 | SaveV5 | SaveV6 | SaveV7;
+type AnySave = SaveV1 | SaveV2 | SaveV3 | SaveV4 | SaveV5 | SaveV6 | SaveV7 | SaveV8;
 
 const toB64 = (u: Uint8Array) => {
   let s = '';
@@ -99,7 +113,7 @@ const fromB64 = (s: string) => {
   return u;
 };
 
-export function migrate(data: AnySave): SaveV7 {
+export function migrate(data: AnySave): SaveV8 {
   let d: AnySave = data;
   if (d.version === 1) {
     const v1 = d;
@@ -116,7 +130,7 @@ export function migrate(data: AnySave): SaveV7 {
       explored: [],
       bestiary: {},
       forge: { active: v1.forgeActive, nexusHp: 300, nexusMax: 300, weakened: false, activatedDay: v1.forgeActive ? v1.time.day : 0, level: 1 },
-      defense: { wave: 0, nextDay: v1.time.day + 1, warned: false, active: false },
+      defense: { wave: 0, nextDay: v1.time.day + 1, warned: false, active: false, enabled: false },
       objectives: v1.objectives,
       bags: [],
       nextUid: 1 + Math.max(0, ...v1.inventory.map((s) => s?.gear?.uid ?? 0)),
@@ -130,13 +144,32 @@ export function migrate(data: AnySave): SaveV7 {
   if (d.version === 4) d = { ...d, version: 5, titanDefeated: false, matriarchDay: 0, lore: [] };
   if (d.version === 5) d = { ...d, version: 6, destroyedFoci: [], knightDefeated: false };
   if (d.version === 6) d = { ...d, version: 7, altarsDone: [], sanctuaryOpen: false, sovereignDefeated: false, campaignComplete: false, anchor: null };
+  if (d.version === 7) d = { ...d, version: 8, drops: [] };
   if (d.version !== SAVE_VERSION) throw new Error(`Versão de save não suportada: ${(d as { version: number }).version}`);
   return d;
 }
 
-export function serialize(g: Game): SaveV7 {
+export function serialize(g: Game): SaveV8 {
+  // um chefe em andamento não é salvo: o item de invocação volta ao inventário salvo
+  const inventory: (ItemStack | null)[] = g.inventory.slots.map((s) => (s ? (s.gear ? { ...s, gear: { ...s.gear } } : { ...s }) : null));
+  const refund: ItemStack[] = [];
+  for (const m of g.mobs) {
+    if (!m.def.boss) continue;
+    if (m.echo) refund.push({ id: 'po_arcano', count: 5 });
+    else if (m.def.id === 'guardiao') refund.push({ id: 'selo_guardiao', count: 1 });
+  }
+  for (const r of refund) {
+    const same = inventory.find((s) => s && s.id === r.id && !s.gear);
+    if (same) same.count += r.count;
+    else {
+      const i = inventory.indexOf(null);
+      if (i >= 0) inventory[i] = r;
+    }
+  }
   return {
-    version: 7,
+    version: 8,
+    drops: g.drops.filter((d) => d.stack.count > 0).map((d) => ({ x: d.x, y: d.y, layer: d.layer, stack: d.stack })),
+    extra: g.saveExtra(),
     altarsDone: [...g.altarsDone],
     sanctuaryOpen: g.sanctuaryOpen,
     sovereignDefeated: g.sovereignDefeated,
@@ -155,7 +188,7 @@ export function serialize(g: Game): SaveV7 {
     savedAt: Date.now(),
     time: { ...g.time },
     player: { x: g.player.x, y: g.player.y, layer: g.player.layer, hp: g.player.hp, selected: g.player.selected },
-    inventory: g.inventory.slots,
+    inventory,
     diffs: [...g.world.diffs].map(([k, m]) => [k, [...m]]),
     chests: [...g.world.chests],
     crops: [...g.world.crops],
@@ -207,6 +240,11 @@ export function deserialize(raw: AnySave): Game {
   g.defense = { ...g.defense, ...d.defense };
   g.objectives = new Set(d.objectives);
   g.bags = d.bags;
+  for (const dr of d.drops) {
+    const st = validStack(dr.stack);
+    if (st) g.drops.push({ x: dr.x, y: dr.y, layer: dr.layer, stack: st, age: 1, z: 0, vz: 0 });
+  }
+  if (d.extra) g.loadExtra(d.extra);
   setNextUid(d.nextUid);
   g.cam.x = g.player.x;
   g.cam.y = g.player.y;

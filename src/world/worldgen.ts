@@ -46,6 +46,7 @@ const BURIED_W = 6;
 const BURIED_H = 4;
 
 const RUIN_R = 4; // ruína 9x9
+export const CAMP_R = 5; // acampamento goblin 11x11
 
 export interface ChunkData {
   ground: Uint8Array;
@@ -75,6 +76,7 @@ export class WorldGen {
   private focusCache = new Map<string, { x: number; y: number } | null>();
   private abyssDescentCache = new Map<string, { x: number; y: number } | null>();
   private buriedCache = new Map<string, { x: number; y: number } | null>();
+  private campCache = new Map<string, { x: number; y: number; size: 0 | 1 | 2 } | null>();
 
   constructor(seed: number) {
     this.seed = seed >>> 0;
@@ -232,6 +234,56 @@ export class WorldGen {
     return res;
   }
 
+  /** Acampamentos goblin: paliçada, tendas e um baú guardado. */
+  campFor(cx: number, cy: number): { x: number; y: number; size: 0 | 1 | 2 } | null {
+    const key = `${cx},${cy}`;
+    const c = this.campCache.get(key);
+    if (c !== undefined) return c;
+    let res: { x: number; y: number; size: 0 | 1 | 2 } | null = null;
+    if (!this.ruinFor(cx, cy) && hash01(this.seed ^ 0xca1, cx, cy) < 0.07) {
+      const h = hash2(this.seed ^ 0xca2, cx, cy);
+      const x = cx * CHUNK + 7 + (h % (CHUNK - 14));
+      const y = cy * CHUNK + 7 + ((h >>> 8) % (CHUNK - 14));
+      const bio = this.biomeAt(x, y);
+      const far = Math.hypot(x, y);
+      if (far > 45 && (bio === 'forest' || bio === 'plains') && !this.isWaterBase(x, y) && !this.isWaterBase(x + CAMP_R, y) && !this.isWaterBase(x - CAMP_R, y)) {
+        const size = (far > 220 ? 2 : far > 110 ? 1 : 0) as 0 | 1 | 2;
+        res = { x, y, size: Math.min(2, size + ((h >>> 16) % 3 === 0 ? 1 : 0)) as 0 | 1 | 2 };
+      }
+    }
+    this.campCache.set(key, res);
+    return res;
+  }
+
+  campAt(x: number, y: number, pad = 0): { x: number; y: number; size: 0 | 1 | 2 } | null {
+    const cx = Math.floor(x / CHUNK);
+    const cy = Math.floor(y / CHUNK);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = this.campFor(cx + dx, cy + dy);
+        if (c && Math.abs(x - c.x) <= CAMP_R + pad && Math.abs(y - c.y) <= CAMP_R + pad) return c;
+      }
+    return null;
+  }
+
+  private campTile(x: number, y: number): { ground: number; obj: number } | null {
+    const c = this.campAt(x, y);
+    if (!c) return null;
+    const lx = x - c.x;
+    const ly = y - c.y;
+    const edge = Math.abs(lx) === CAMP_R || Math.abs(ly) === CAMP_R;
+    if (edge) {
+      if ((ly === CAMP_R || ly === -CAMP_R) && Math.abs(lx) <= 1) return { ground: G.DIRT, obj: O.NONE };
+      return { ground: G.DIRT, obj: O.PALISADE };
+    }
+    if (lx === 0 && ly === -1) return { ground: G.DIRT, obj: O.CAMP_CHEST };
+    if ((lx === -3 || lx === 3) && ly === -3) return { ground: G.DIRT, obj: O.TENT };
+    if (c.size >= 1 && lx === -3 && ly === 2) return { ground: G.DIRT, obj: O.TENT };
+    if (c.size >= 2 && lx === 3 && ly === 2) return { ground: G.DIRT, obj: O.TENT };
+    if ((lx === -1 || lx === 1) && ly === 1) return { ground: G.DIRT, obj: O.TORCH };
+    return { ground: hash01(this.seed ^ 0xca3, x, y) < 0.3 ? G.GRASS : G.DIRT, obj: O.NONE };
+  }
+
   /** Estrutura de ruína no tile (x,y), se houver. */
   private ruinTile(x: number, y: number): { ground: number; obj: number } | null {
     const cx = Math.floor(x / CHUNK);
@@ -266,6 +318,8 @@ export class WorldGen {
 
     const ruin = this.ruinTile(x, y);
     if (ruin) return ruin;
+    const camp = this.campTile(x, y);
+    if (camp) return camp;
     const keep = this.keepTile(x, y);
     if (keep) return keep;
     const sanct = this.sanctuaryTile(x, y);
@@ -520,7 +574,10 @@ export class WorldGen {
     if (layer === SURFACE) return Math.hypot(x - GUARANTEED_RUIN.x, y - GUARANTEED_RUIN.y + 2) < 1 ? 0 : 1 + (hash2(this.seed ^ 0x10e, x, y) % 2);
     if (x === GUARANTEED_BURIED.x && y === GUARANTEED_BURIED.y - BURIED_H + 1) return 3;
     if (Math.hypot(x - TITAN_ARENA.x, y - TITAN_ARENA.y) <= ARENA_R) return 4;
-    return 2 + (hash2(this.seed ^ 0x10f, x, y) % (count - 2));
+    // registros comuns do subsolo; os demais têm lugar fixo na campanha
+    const pool = layer === ABYSS ? [2, 5] : [1, 2];
+    void count;
+    return pool[hash2(this.seed ^ 0x10f, x, y) % pool.length];
   }
 
   deepTile(x: number, y: number): { ground: number; obj: number } {

@@ -11,6 +11,14 @@ import { TouchControls } from './TouchControls';
 import { AudioEngine } from '../engine/audio';
 
 const audio = new AudioEngine();
+/** modo de testes: só no servidor de desenvolvimento ou com ?dev na URL */
+const devAllowed = (() => {
+  try {
+    return import.meta.env.DEV || new URLSearchParams(window.location.search).has('dev');
+  } catch {
+    return false;
+  }
+})();
 const isTouch = () => {
   try {
     return window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -59,7 +67,7 @@ function Title({ onStart }: { onStart: (g: Game) => void }) {
           <b>Controles</b>
           <div>WASD mover · Mouse mirar · Clique esquerdo atacar/usar/minerar · Espaço rolar (invulnerável)</div>
           <div>E ou clique direito interagir · 1–9 / roda do mouse barra de atalhos · I inventário e fabricação</div>
-          <div>M mapa · B bestiário e objetivos · F1 modo de testes · Esc fechar painéis</div>
+          <div>M mapa · B bestiário e objetivos · Esc fechar painéis{devAllowed ? ' · F1 modo de testes' : ''}</div>
         </div>
       </div>
     </div>
@@ -91,6 +99,8 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
       audio.unlock();
       if (e.type === 'touchstart') {
         input.touchMode = true;
+        renderer.lowFx = true;
+        game.lowFx = true;
         setTouch(true);
       }
     };
@@ -99,6 +109,8 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
     window.addEventListener('touchstart', unlock, { passive: true });
     if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game;
     const renderer = new Renderer(canvas, game);
+    renderer.lowFx = touch || isTouch();
+    game.lowFx = renderer.lowFx;
     const resize = () => renderer.resize(window.innerWidth, window.innerHeight);
     resize();
     window.addEventListener('resize', resize);
@@ -109,7 +121,7 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
     };
     window.addEventListener('mousemove', mm);
     const key = (e: KeyboardEvent) => {
-      if (e.code === 'F1' || e.code === 'Backquote') {
+      if (devAllowed && (e.code === 'F1' || e.code === 'Backquote')) {
         e.preventDefault();
         setDevOpen((v) => !v);
       }
@@ -118,6 +130,7 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
 
     let raf = 0;
     let last = performance.now();
+    let lastDraw = 0;
     let acc = 0;
     let frames = 0;
     let fpsT = 0;
@@ -134,7 +147,11 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
         acc -= STEP;
         steps++;
       }
-      renderer.render();
+      // telas de 90/120 Hz: desenha no máximo ~60 vezes por segundo (poupa bateria no celular)
+      if (now - lastDraw >= 15) {
+        lastDraw = now;
+        renderer.render();
+      }
       audio.updateMusic(game.musicMood());
       frames++;
       fpsT += dt;
@@ -147,10 +164,20 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    const hudTick = setInterval(() => force(), 120);
+    // o HUD só precisa de atualização periódica com o jogo rodando; painéis abertos se atualizam por eventos
+    const hudTick = setInterval(() => {
+      if (game.ui.panel === 'none' && !document.hidden) force();
+    }, game.lowFx ? 180 : 120);
     const autosave = setInterval(() => saveToStorage(game), 60000);
     const unload = () => saveToStorage(game);
     window.addEventListener('beforeunload', unload);
+    // no celular a aba pode ser encerrada sem 'beforeunload': salva ao sair de foco
+    const vis = () => {
+      if (document.hidden) saveToStorage(game);
+      else last = performance.now();
+    };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('pagehide', unload);
     return () => {
       cancelAnimationFrame(raf);
       clearInterval(hudTick);
@@ -161,6 +188,8 @@ function GameView({ game, onQuit }: { game: Game; onQuit: () => void }) {
       window.removeEventListener('mousemove', mm);
       window.removeEventListener('keydown', key);
       window.removeEventListener('beforeunload', unload);
+      document.removeEventListener('visibilitychange', vis);
+      window.removeEventListener('pagehide', unload);
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
       window.removeEventListener('touchstart', unlock);

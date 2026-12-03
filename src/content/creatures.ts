@@ -1,7 +1,7 @@
 import type { Drop } from './tiles';
 import type { GearCategory, MaterialId } from './items';
 
-export type AiKind = 'passive' | 'melee' | 'archer' | 'charger' | 'pack' | 'armored' | 'slam' | 'boss' | 'static';
+export type AiKind = 'passive' | 'melee' | 'archer' | 'charger' | 'pack' | 'armored' | 'slam' | 'boss' | 'static' | 'boar';
 export type Biome = 'plains' | 'forest' | 'cave' | 'deep' | 'abyss' | 'crystal' | 'corrupted';
 export type StatusId = 'poison' | 'bleed' | 'root' | 'slow' | 'regen' | 'forca' | 'burn' | 'corrupcao';
 
@@ -24,6 +24,8 @@ export interface CreatureDef {
   attackCooldown: number;
   drops: Drop[];
   essence?: { id: string; chance: number };
+  /** animais de criação: a essência só nasce com filhotes, nunca ao abater */
+  essenceOnBirth?: boolean;
   /** inimigos armados podem deixar cair a arma que usavam */
   weapons?: { category: GearCategory; material: MaterialId; weight: number }[];
   weaponDropChance?: number;
@@ -42,10 +44,10 @@ export interface CreatureDef {
 export const CREATURES: Record<string, CreatureDef> = {
   ovelhaca: {
     id: 'ovelhaca', name: 'Ovelhaca', family: 'Bestas', habitat: 'Planícies de Avarra',
-    behavior: 'Pasta tranquilamente e foge quando atacada. Domesticável no futuro.',
+    behavior: 'Corpo arredondado, lã creme manchada, focinho rosado e chifres curvos. Pasta em paz e foge quando atacada. Domestique com trigo; alimentada, produz lã e leite. Filhotes podem nascer com a Essência de Ovelhaca.',
     hostile: false, ai: 'passive', hp: 18, def: 0, speed: 1.6, radius: 0.38, damage: 0, attackRange: 0, aggroRange: 0, windup: 0, attackCooldown: 0,
     drops: [{ item: 'la', min: 1, max: 2 }, { item: 'carne_crua', min: 1, max: 1, chance: 0.7 }],
-    essence: { id: 'ovelhaca', chance: 0.25 }, resist: 'Nenhuma', weakness: 'Nenhuma',
+    essence: { id: 'ovelhaca', chance: 0.35 }, essenceOnBirth: true, resist: 'Nenhuma', weakness: 'Nenhuma',
     spawn: { biomes: ['plains'], time: 'day', weight: 5, group: [1, 3] }, sprite: 'ovelhaca',
     tame: { food: ['trigo'], produce: [{ item: 'la', min: 1, max: 2 }, { item: 'leite', min: 1, max: 1, chance: 0.6 }] },
   },
@@ -67,14 +69,23 @@ export const CREATURES: Record<string, CreatureDef> = {
     resist: 'Nenhuma', weakness: 'Combate corpo a corpo',
     spawn: { biomes: ['forest'], time: 'any', weight: 2, group: [1, 2] }, sprite: 'arqueiro',
   },
-  lobo: {
-    id: 'lobo', name: 'Lobo', family: 'Bestas', habitat: 'Florestas, à noite',
-    behavior: 'Caça em matilha, circula a presa e dá botes rápidos.',
-    hostile: true, ai: 'pack', hp: 30, def: 1, speed: 3.6, radius: 0.36, damage: 10, attackRange: 1.1, aggroRange: 12, windup: 0.35, attackCooldown: 1.4,
-    drops: [{ item: 'couro', min: 1, max: 2 }, { item: 'carne_crua', min: 1, max: 2 }],
-    essence: { id: 'lobo', chance: 0.14 }, onHit: { status: 'bleed', duration: 3, chance: 0.25 },
-    resist: 'Sangramento', weakness: 'Lanças (mantêm distância)',
-    spawn: { biomes: ['forest', 'plains', 'crystal'], time: 'night', weight: 4, group: [2, 3] }, sprite: 'lobo',
+  hobgoblin: {
+    id: 'hobgoblin', name: 'Hobgoblin', family: 'Goblinoides', habitat: 'Acampamentos goblins',
+    behavior: 'Maior e disciplinado, guarda os acampamentos. Carrega um escudo de madeira que bloqueia golpes vindos de frente. Depois de baixar a maça (aviso de 0,66s) fica exposto por um instante — ataque pelos lados, por trás ou logo após o golpe.',
+    hostile: true, ai: 'melee', hp: 42, def: 2, speed: 2.1, radius: 0.4, damage: 11, attackRange: 1.15, aggroRange: 9, windup: 0.66, attackCooldown: 1.5,
+    drops: [{ item: 'couro', min: 0, max: 1 }, { item: 'minerio_cobre', min: 1, max: 2, chance: 0.5 }, { item: 'carvao', min: 1, max: 2, chance: 0.4 }],
+    weapons: [{ category: 'flail', material: 'pedra', weight: 3 }, { category: 'flail', material: 'cobre', weight: 1 }], weaponDropChance: 0.2,
+    resist: 'Escudo frontal', weakness: 'Flancos, costas e a janela após o golpe',
+    spawn: { biomes: ['forest', 'plains'], time: 'any', weight: 0 }, sprite: 'hobgoblin', scale: 1.15,
+  },
+  javaporco: {
+    id: 'javaporco', name: 'Javaporco Azul', family: 'Bestas', habitat: 'Florestas e bordas das planícies',
+    behavior: 'Territorial, de ombros altos e cerdas azuis. Fuça plantações maduras e arranca a colheita. Quando ameaçado, firma as patas (aviso de 0,8s) e investe em linha reta — desvie para o lado ou role. Se bater num obstáculo, fica atordoado.',
+    hostile: true, ai: 'boar', hp: 34, def: 1, speed: 2.4, radius: 0.4, damage: 8, attackRange: 1.1, aggroRange: 6, windup: 0.78, attackCooldown: 1.6,
+    drops: [{ item: 'carne_crua', min: 1, max: 2 }, { item: 'couro', min: 1, max: 1, chance: 0.38 }, { item: 'presa_javaporco', min: 1, max: 1, chance: 0.09 }],
+    essence: { id: 'javaporco', chance: 0.18 },
+    resist: 'Investe com força', weakness: 'Fica atordoado ao bater em paredes, árvores e cercas',
+    spawn: { biomes: ['forest', 'plains'], time: 'any', weight: 3, group: [1, 2] }, sprite: 'javaporco',
   },
   aranha: {
     id: 'aranha', name: 'Aranha Cavernícola', family: 'Aracnídeos', habitat: 'Cavernas superficiais',
@@ -96,12 +107,12 @@ export const CREATURES: Record<string, CreatureDef> = {
   },
   cocatriz: {
     id: 'cocatriz', name: 'Cocatriz', family: 'Bestas', habitat: 'Planícies e bordas de floresta',
-    behavior: 'Ave arisca de crista pétrea. Domesticável com sementes; põe ovos quando bem alimentada.',
+    behavior: 'Menor que Daniel: crista vermelha, plumagem creme, asas castanhas e cauda escamosa enrolada. Ferida ou diante de um Javaporco, prepara uma nuvem de névoa (raio de 2 blocos) que deixa lento quem estiver dentro. Domestique com sementes; põe ovos e solta penas.',
     hostile: false, ai: 'passive', hp: 16, def: 0, speed: 2, radius: 0.32, damage: 0, attackRange: 0, aggroRange: 0, windup: 0, attackCooldown: 0,
-    drops: [{ item: 'carne_crua', min: 1, max: 1 }, { item: 'ovo', min: 0, max: 1 }],
-    essence: { id: 'cocatriz', chance: 0.1 }, resist: 'Petrificação', weakness: 'Nenhuma',
+    drops: [{ item: 'carne_crua', min: 1, max: 1 }, { item: 'pena_cocatriz', min: 0, max: 1 }, { item: 'glandula_cocatriz', min: 1, max: 1, chance: 0.045 }],
+    essence: { id: 'cocatriz', chance: 0.25 }, essenceOnBirth: true, resist: 'Névoa defensiva', weakness: 'Recarga longa da névoa (25s)',
     spawn: { biomes: ['plains', 'forest', 'crystal'], time: 'day', weight: 3, group: [1, 2] }, sprite: 'cocatriz',
-    tame: { food: ['semente_trigo', 'semente_baga'], produce: [{ item: 'ovo', min: 1, max: 2 }] },
+    tame: { food: ['semente_trigo', 'semente_baga'], produce: [{ item: 'ovo', min: 1, max: 1 }, { item: 'pena_cocatriz', min: 1, max: 1, chance: 0.2 }] },
   },
   golem: {
     id: 'golem', name: 'Golem de Pedra', family: 'Construtos', habitat: 'Cavernas Intermediárias',
@@ -153,13 +164,13 @@ export const CREATURES: Record<string, CreatureDef> = {
     resist: 'Placas minerais absorvem o dano', weakness: 'Exposto quando as placas quebram',
     spawn: { biomes: [], time: 'any', weight: 0 }, sprite: 'tita', boss: true, scale: 2.4,
   },
-  lobo_corrompido: {
-    id: 'lobo_corrompido', name: 'Lobo Corrompido', family: 'Corrompidos', habitat: 'Terras Corrompidas',
-    behavior: 'Variante alterada pela energia instável. Mais rápido e agressivo; a mordida corrompe.',
-    hostile: true, ai: 'pack', hp: 70, def: 3, speed: 4.2, radius: 0.38, damage: 18, attackRange: 1.1, aggroRange: 13, windup: 0.3, attackCooldown: 1.2,
-    drops: [{ item: 'couro', min: 1, max: 2 }, { item: 'fragmento_corrompido', min: 0, max: 1 }],
-    onHit: { status: 'corrupcao', duration: 3, chance: 0.4 }, resist: 'Corrupção', weakness: 'Prata e mithril',
-    spawn: { biomes: ['corrupted'], time: 'any', weight: 4, group: [2, 3] }, sprite: 'lobo_corrompido',
+  javaporco_corrompido: {
+    id: 'javaporco_corrompido', name: 'Javaporco Corrompido', family: 'Corrompidos', habitat: 'Terras Corrompidas',
+    behavior: 'Javaporco alterado pela energia instável: cerdas roxas e olhos brilhantes. Investe mais rápido e mais vezes; a presa corrompe.',
+    hostile: true, ai: 'boar', hp: 80, def: 3, speed: 3, radius: 0.42, damage: 16, attackRange: 1.1, aggroRange: 11, windup: 0.6, attackCooldown: 1.1,
+    drops: [{ item: 'couro', min: 1, max: 2 }, { item: 'fragmento_corrompido', min: 0, max: 1 }, { item: 'presa_javaporco', min: 1, max: 1, chance: 0.15 }],
+    onHit: { status: 'corrupcao', duration: 3, chance: 0.4 }, resist: 'Corrupção', weakness: 'Prata e mithril; obstáculos o atordoam',
+    spawn: { biomes: ['corrupted'], time: 'any', weight: 4, group: [1, 2] }, sprite: 'javaporco_corrompido',
   },
   espectro: {
     id: 'espectro', name: 'Espectro', family: 'Mortos-vivos', habitat: 'Terras Corrompidas, à noite',

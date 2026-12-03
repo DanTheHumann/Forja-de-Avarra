@@ -36,7 +36,7 @@ describe('salvamento', () => {
       diffs: [], chests: [], crops: [], forgeActive: true, objectives: ['madeira'],
     };
     const v2 = migrate(v1);
-    expect(v2.version).toBe(7);
+    expect(v2.version).toBe(8);
     expect(v2.equipment).toEqual([null, null, null]);
     expect(v2.forge.active).toBe(true);
     expect(v2.bestiary).toEqual({});

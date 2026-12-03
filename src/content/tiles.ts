@@ -84,6 +84,10 @@ export const O = {
   WAYSTONE: 60,
   SANCT_WALL: 61,
   SANCT_GATE: 62,
+  PALISADE: 63,
+  TENT: 64,
+  CAMP_CHEST: 65,
+  DART_WORKSHOP: 66,
 } as const;
 
 export interface GroundDef {
@@ -263,6 +267,13 @@ export const OBJECTS: Record<number, ObjDef> = {
     drops: [{ item: 'ancora_nexus', min: 1, max: 1 }] }),
   [O.SANCT_WALL]: def({ id: O.SANCT_WALL, name: 'Muralha do Santuário', tool: null, hardness: 99, hp: 9999, opaque: true, color: '#b8a878' }),
   [O.SANCT_GATE]: def({ id: O.SANCT_GATE, name: 'Portão selado do Santuário', tool: null, hardness: 99, hp: 9999, light: 2, color: '#f0d070' }),
+  [O.PALISADE]: def({ id: O.PALISADE, name: 'Paliçada goblin', tool: 'axe', hardness: 2, hp: 10, color: '#7a5a34',
+    drops: [{ item: 'madeira', min: 1, max: 2 }] }),
+  [O.TENT]: def({ id: O.TENT, name: 'Tenda goblin', tool: 'axe', hardness: 1, hp: 6, color: '#8a6a4a',
+    drops: [{ item: 'couro', min: 0, max: 1 }, { item: 'fibra', min: 1, max: 3 }] }),
+  [O.CAMP_CHEST]: def({ id: O.CAMP_CHEST, name: 'Baú do acampamento', tool: null, hardness: 99, hp: 999, color: '#7a4a2a' }),
+  [O.DART_WORKSHOP]: def({ id: O.DART_WORKSHOP, name: 'Oficina de Munição', tool: 'pickaxe', hardness: 1, hp: 8, structure: true, machine: true, color: '#8a7050',
+    drops: [{ item: 'oficina_municao', min: 1, max: 1 }] }),
   [O.RUBBLE]: def({ id: O.RUBBLE, name: 'Escombros', tool: 'any', hardness: 0, hp: 1, solid: false, blocksEnemies: false, color: '#6a6060',
     drops: [{ item: 'pedra', min: 1, max: 1, chance: 0.5 }] }),
 };

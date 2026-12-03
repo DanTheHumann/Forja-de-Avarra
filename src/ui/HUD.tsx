@@ -25,9 +25,14 @@ function clock(h: number) {
 export function HUD({ game, onHover, onSave, onQuit, muted, onMute, touch }: { game: Game; onHover: HoverFn; onSave: () => void; onQuit: () => void; muted: boolean; onMute: () => void; touch: boolean }) {
   const p = game.player;
   const mini = useRef<HTMLCanvasElement>(null);
+  const miniAt = useRef(0);
   useEffect(() => {
     const c = mini.current;
-    if (c) drawMap(c.getContext('2d')!, game, p.x, p.y, c.width, c.height, 2);
+    // o minimapa é caro (milhares de retângulos): redesenha no máximo 2-3x por segundo
+    const now = performance.now();
+    if (!c || now - miniAt.current < (game.lowFx ? 450 : 250)) return;
+    miniAt.current = now;
+    drawMap(c.getContext('2d')!, game, p.x, p.y, c.width, c.height, 2);
   });
   const hint = game.feedHint() ?? game.interactHint();
   const boss = game.guardian();
@@ -63,7 +68,11 @@ export function HUD({ game, onHover, onSave, onQuit, muted, onMute, touch }: { g
         <canvas ref={mini} width={150} height={150} className="minimap" />
         <div className="region">{game.regionName()}</div>
         <div className="clock">{night ? '☾' : '☀'} Dia {game.time.day} · {clock(game.time.hour)}</div>
-        {game.defense.warned && !game.defense.active && <div className="alert">⚠ Invasão ao anoitecer!</div>}
+        {game.defense.warned && !game.defense.active && (
+          <div className="alert">
+            ⚠ Horda às 20h <button className="alert-btn" onClick={() => game.startInvasion()}>Iniciar agora</button>
+          </div>
+        )}
         {game.defense.active && <div className="alert">⚔ Invasão: {game.mobs.filter((m) => m.invasion).length} inimigos</div>}
         {game.forge.weakened && <div className="alert">Nexus enfraquecido</div>}
         <div className="hud-buttons">

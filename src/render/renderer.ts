@@ -13,6 +13,9 @@ export class Renderer {
   private light: HTMLCanvasElement;
   private lctx: CanvasRenderingContext2D;
   frame = 0;
+  /** modo leve para celulares: iluminação em resolução menor */
+  lowFx = false;
+  private lightDiv = 2;
 
   constructor(public canvas: HTMLCanvasElement, public game: Game) {
     this.ctx = canvas.getContext('2d')!;
@@ -23,12 +26,14 @@ export class Renderer {
   resize(w: number, h: number) {
     this.canvas.width = w;
     this.canvas.height = h;
-    this.light.width = Math.ceil(w / 2);
-    this.light.height = Math.ceil(h / 2);
+    this.lightDiv = this.lowFx ? 4 : 2;
+    this.light.width = Math.ceil(w / this.lightDiv);
+    this.light.height = Math.ceil(h / this.lightDiv);
     const g = this.game;
     g.cam.w = w;
     g.cam.h = h;
-    g.cam.scale = w < 700 ? 2 : 3;
+    // celular deitado (ex.: 844x390): o lado menor define o zoom, para enxergar mais do mundo
+    g.cam.scale = Math.min(w, h) < 520 ? 2 : 3;
   }
 
   render() {
@@ -100,6 +105,16 @@ export class Renderer {
               const st = g.machineStatus(x, y);
               ctx.fillStyle = st === 'on' ? '#60ff80' : st === 'idle' ? '#ffc040' : '#ff4040';
               ctx.fillRect(sx(x) + S - 4 * scale, sy(y) + 5 * scale, 2 * scale, 2 * scale);
+            }
+            if (L === 0 && (oid === O.ARROW_TOWER || oid === O.FIRE_TOWER || oid === O.ICE_TOWER || oid === O.STORM_TOWER)) {
+              // barra de munição da torre
+              const frac = Math.min(1, g.towerAmmoAt(x, y) / 60);
+              const bx = sx(x) + 2 * scale;
+              const by = sy(y) + sp.oy * scale - 3 * scale;
+              ctx.fillStyle = 'rgba(0,0,0,0.6)';
+              ctx.fillRect(bx, by, 12 * scale, 2 * scale);
+              ctx.fillStyle = frac <= 0 ? '#ff4040' : frac < 0.25 ? '#ffb040' : '#e0d8a0';
+              ctx.fillRect(bx, by, 12 * scale * frac, 2 * scale);
             }
             const dmg = g.world.damage.get(tileKey(L, x, y));
             if (dmg) {
@@ -258,6 +273,23 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+    // névoa da Cocatriz
+    for (const c of g.clouds) {
+      if (c.layer !== L) continue;
+      if (c.tele > 0) {
+        this.zone(sx(c.x), sy(c.y), c.r * S, 1 - c.tele / 0.65, 'rgba(210,230,200,0.25)');
+        continue;
+      }
+      const a = Math.min(1, c.t / 0.4);
+      for (let i = 0; i < 7; i++) {
+        const ang = i * 0.9 + g.elapsed * 0.7;
+        const rr = c.r * (0.35 + 0.45 * ((i * 37) % 10) / 10);
+        ctx.fillStyle = `rgba(220,235,210,${0.28 * a})`;
+        ctx.beginPath();
+        ctx.arc(sx(c.x + Math.cos(ang) * rr * 0.6), sy(c.y + Math.sin(ang) * rr * 0.6), c.r * 0.55 * S, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     // poças de energia e feixes do Soberano
     for (const pl of g.pools) {
       if (pl.layer !== L) continue;
@@ -373,6 +405,15 @@ export class Renderer {
       ctx.stroke();
     }
     if (b && m.def.id === 'soberano' && b.attack !== 'none') this.zone(sx(m.x), sy(m.y), (m.def.id === 'soberano' && b.attack === 'slam' ? 3 : 1.4) * S, 1 - b.t, b.attack === 'slam' ? 'rgba(255,60,40,0.25)' : 'rgba(180,80,255,0.3)');
+    if (m.charging && m.state === 'windup') {
+      // investida do Javaporco: direção travada
+      ctx.strokeStyle = 'rgba(255,60,40,0.4)';
+      ctx.lineWidth = m.r * 2 * S;
+      ctx.beginPath();
+      ctx.moveTo(sx(m.x), sy(m.y));
+      ctx.lineTo(sx(m.x + m.dirX * 6.5), sy(m.y + m.dirY * 6.5));
+      ctx.stroke();
+    }
     if (m.echo) {
       ctx.strokeStyle = 'rgba(255,120,200,0.6)';
       ctx.lineWidth = 2;
@@ -404,7 +445,32 @@ export class Renderer {
       const ic = itemIcon(`${m.weapon.category}_${m.weapon.material}`);
       ctx.drawImage(ic, w / 2 - 6 * scale, h * 0.35, 9 * scale, 9 * scale);
     }
+    // elmo dos veteranos (acampamentos distantes)
+    if ((m.rank ?? 0) > 0) {
+      const hc = m.rank! >= 3 ? '#d0a040' : m.rank! >= 2 ? '#b0b0c0' : '#8a6a40';
+      ctx.fillStyle = hc;
+      ctx.fillRect(-w * 0.22, -1 * scale, w * 0.44, 3 * scale);
+      ctx.fillRect(-1 * scale, -3 * scale, 2 * scale, 2 * scale);
+    }
     ctx.restore();
+    // escudo do hobgoblin: placa de madeira à frente, inclinada quando baixa
+    if (m.def.id === 'hobgoblin' && m.guardAng !== undefined) {
+      const down = m.state === 'recover';
+      const a = m.guardAng;
+      const cx = sx(m.x + Math.cos(a) * (m.r + 0.12));
+      const cy = sy(m.y + Math.sin(a) * (m.r + 0.12)) - h * 0.35 + (down ? 4 * scale : 0);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.globalAlpha = down ? 0.55 : 1;
+      ctx.fillStyle = '#5a3a1c';
+      ctx.fillRect(-6 * scale, -2 * scale, 12 * scale, 4 * scale);
+      ctx.fillStyle = '#9a6a38';
+      ctx.fillRect(-5 * scale, -1.5 * scale, 10 * scale, 3 * scale);
+      ctx.fillStyle = '#b0b0c0';
+      ctx.fillRect(-1 * scale, -1.5 * scale, 2 * scale, 3 * scale);
+      ctx.restore();
+    }
     if (b && b.plates > 0) {
       for (let i = 0; i < b.plates; i++) {
         const a = g.elapsed * 0.8 + (i * Math.PI * 2) / b.plates;
@@ -446,7 +512,7 @@ export class Renderer {
       ctx.fillStyle = 'rgba(120,230,255,0.12)';
       ctx.fill();
     }
-    if (b && b.stun > 0) {
+    if ((b && b.stun > 0) || (m.stunT ?? 0) > 0) {
       ctx.fillStyle = '#ffe060';
       ctx.font = `bold ${5 * scale}px monospace`;
       ctx.textAlign = 'center';
@@ -507,7 +573,9 @@ export class Renderer {
     const p = g.player;
     const ctx = this.ctx;
     const fi = p.moving ? 1 + (Math.floor(p.walkT * 8) % 2) : 0;
-    const walk = playerSprite(fi);
+    const sa = Math.sin(p.aim);
+    const dir = sa > 0.6 ? 'down' : sa < -0.6 ? 'up' : 'side';
+    const walk = playerSprite(fi, dir);
     const img = walk;
     const w = img.width * scale;
     const h = walk.height * scale;
@@ -555,12 +623,12 @@ export class Renderer {
     ctx.save();
     ctx.translate(cx, footY);
     if (p.rollT > 0) ctx.rotate((1 - p.rollT / 0.32) * Math.PI * 2 * (p.rollDx >= 0 ? 1 : -1));
-    if (p.facing < 0) ctx.scale(-1, 1);
+    if (dir === 'side' && p.facing < 0) ctx.scale(-1, 1);
     const blink = p.invuln > 0 && p.rollT <= 0 && Math.floor(g.elapsed * 20) % 2 === 0;
     if (!blink) ctx.drawImage(walk, -w / 2, -h, w, h);
     if (p.hurtT > 0) {
       ctx.globalAlpha = 0.55;
-      ctx.drawImage(whiteOf(walk, `player:${fi}`, '#ff6060'), -w / 2, -h, w, h);
+      ctx.drawImage(whiteOf(walk, `daniel:${dir}:${fi}`, '#ff6060'), -w / 2, -h, w, h);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -622,9 +690,10 @@ export class Renderer {
     }
     for (const pr of g.projectiles) if (pr.layer === L && pr.from !== 'mob' && L !== SURFACE) lights.push([pr.x, pr.y, 1.2]);
     for (const [lx, ly, r] of lights) {
-      const X = sx(lx) / 2;
-      const Y = sy(ly) / 2;
-      const R = (r * S) / 2;
+      const D = this.lightDiv;
+      const X = sx(lx) / D;
+      const Y = sy(ly) / D;
+      const R = (r * S) / D;
       if (X + R < 0 || Y + R < 0 || X - R > W || Y - R > H) continue;
       const grd = lc.createRadialGradient(X, Y, 0, X, Y, R);
       grd.addColorStop(0, 'rgba(0,0,0,1)');
@@ -636,7 +705,7 @@ export class Renderer {
       lc.fill();
     }
     this.ctx.imageSmoothingEnabled = true;
-    this.ctx.drawImage(this.light, 0, 0, W * 2, H * 2);
+    this.ctx.drawImage(this.light, 0, 0, W * this.lightDiv, H * this.lightDiv);
     this.ctx.imageSmoothingEnabled = false;
   }
 

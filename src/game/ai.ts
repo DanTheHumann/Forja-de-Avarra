@@ -66,8 +66,9 @@ function move(game: Game, m: Mob, dx: number, dy: number, dt: number, speedMul =
 }
 
 function strike(game: Game, m: Mob, t: { x: number; y: number; isPlayer: boolean }) {
-  if (t.isPlayer) game.damagePlayer(m.def.damage, m.x, m.y, m.def.onHit);
-  else game.damageNexus(m.def.damage);
+  const dmg = Math.round(m.def.damage * (1 + 0.18 * (m.rank ?? 0)));
+  if (t.isPlayer) game.damagePlayer(dmg, m.x, m.y, m.def.onHit);
+  else game.damageNexus(dmg);
 }
 
 export function updateMob(game: Game, m: Mob, dt: number) {
@@ -86,14 +87,47 @@ export function updateMob(game: Game, m: Mob, dt: number) {
   m.kbx *= kbDecay;
   m.kby *= kbDecay;
 
-  const t = target(game, m);
+  let t = target(game, m);
   const ai = m.def.ai;
+  // guardas de acampamento não se afastam demais de casa
+  if (m.campHome && t && Math.hypot(t.x - m.campHome.x, t.y - m.campHome.y) > 13) t = null;
+  // o escudo do hobgoblin acompanha o alvo, mas gira devagar (dá para flanquear)
+  if (m.def.id === 'hobgoblin') {
+    if (m.guardAng === undefined) m.guardAng = 0;
+    if (t && m.state !== 'windup' && m.state !== 'recover') {
+      const want = Math.atan2(t.y - m.y, t.x - m.x);
+      let d = want - m.guardAng;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const step = 2.6 * dt;
+      m.guardAng += Math.max(-step, Math.min(step, d));
+    }
+  }
+
+  if (ai === 'boar') return updateBoar(game, m, dt, t);
 
   if (ai === 'passive') {
     const p = game.player;
+    if (m.def.id === 'cocatriz' && (m.cloudCd ?? 0) <= game.elapsed) {
+      const boar = game.mobs.find((o) => o.def.ai === 'boar' && o.layer === m.layer && Math.hypot(o.x - m.x, o.y - m.y) < 3.5);
+      if (boar && game.lineOfSight(m.layer, m.x, m.y, boar.x, boar.y)) game.cocatrizAlarm(m);
+    }
     if (m.fear > 0) {
       m.fear -= dt;
       move(game, m, m.x - p.x, m.y - p.y, dt, 1.7);
+      return;
+    }
+    // conduzir: animais seguem quem carrega o alimento preferido
+    const held = game.selectedStack;
+    const pd = Math.hypot(p.x - m.x, p.y - m.y);
+    if (held && m.def.tame?.food.includes(held.id) && !p.dead && p.layer === m.layer && pd < 7 && !(m.tamed && m.tamed.grow > 0 && m.tamed.fed > 30)) {
+      if (pd > 1.4) move(game, m, p.x - m.x, p.y - m.y, dt, 0.95);
+      else move(game, m, 0, 0, dt);
+      if (m.tamed) {
+        m.tamed.homeX = m.x;
+        m.tamed.homeY = m.y;
+      }
+      m.state = 'wander';
       return;
     }
     if (m.tamed) {
@@ -144,7 +178,8 @@ export function updateMob(game: Game, m: Mob, dt: number) {
         } else if (t && t.dist <= m.def.attackRange + 0.55 + (t.isPlayer ? 0 : 0.6)) strike(game, m, t);
         game.swingFx(m);
         m.attackCd = m.def.attackCooldown;
-        setState(m, 'recover', 0.35);
+        // o hobgoblin baixa o escudo junto com a maça: janela de abertura
+        setState(m, 'recover', m.def.id === 'hobgoblin' ? 1.1 : 0.35);
       }
     }
     return;
@@ -173,6 +208,10 @@ export function updateMob(game: Game, m: Mob, dt: number) {
   }
 
   if (!t) {
+    if (m.campHome && Math.hypot(m.campHome.x - m.x, m.campHome.y - m.y) > 3) {
+      move(game, m, m.campHome.x - m.x, m.campHome.y - m.y, dt, 0.8);
+      return;
+    }
     // vagar
     if (m.stateT <= 0) {
       const a = game.rng.float() * Math.PI * 2;
@@ -236,4 +275,120 @@ export function updateMob(game: Game, m: Mob, dt: number) {
       return;
     }
   }
+}
+
+/**
+ * Javaporco Azul: territorial. Golpe curto de presa de perto; de longe firma as patas
+ * (aviso) e investe em linha reta com a direção travada. Bater num obstáculo atordoa.
+ * Sem ameaça por perto, fuça plantações maduras e arranca a colheita.
+ */
+function updateBoar(game: Game, m: Mob, dt: number, t: ReturnType<typeof target>) {
+  const p = game.player;
+  if ((m.stunT ?? 0) > 0) {
+    m.stunT! -= dt;
+    move(game, m, 0, 0, dt);
+    return;
+  }
+  if (m.state === 'windup') {
+    move(game, m, 0, 0, dt);
+    if (m.stateT > 0) return;
+    if (m.charging) {
+      m.hitDuringLunge = false;
+      setState(m, 'lunge', 0.75);
+      game.sfx('roll', m.x, m.y);
+    } else {
+      if (t && t.dist <= m.def.attackRange + 0.55) strike(game, m, t);
+      game.swingFx(m);
+      m.attackCd = m.def.attackCooldown;
+      setState(m, 'recover', 0.4);
+    }
+    return;
+  }
+  if (m.state === 'lunge') {
+    const sp = m.def.speed * 3.6;
+    const blocked = moveBody(m, (m.dirX * sp + m.kbx) * dt, (m.dirY * sp + m.kby) * dt, game.mobSolid(m.layer));
+    if (Math.abs(m.dirX) > 0.05) m.facing = m.dirX > 0 ? 1 : -1;
+    if (!m.hitDuringLunge && !p.dead && p.layer === m.layer && Math.hypot(p.x - m.x, p.y - m.y) < m.r + p.r + 0.15) {
+      m.hitDuringLunge = true;
+      game.damagePlayer(Math.round(m.def.damage * 1.75), m.x, m.y, m.def.onHit);
+    }
+    if (blocked) {
+      m.charging = false;
+      m.stunT = 1.65;
+      m.attackCd = m.def.attackCooldown;
+      setState(m, 'recover', 0.1);
+      game.burst(m.x + m.dirX * m.r, m.y + m.dirY * m.r, '#c0c0c0', 10, 3, m.layer);
+      game.sfx('break', m.x, m.y);
+      game.floatText(m.x, m.y - 1, 'atordoado!', '#ffe060', m.layer);
+      return;
+    }
+    if (m.stateT <= 0) {
+      m.charging = false;
+      m.attackCd = m.def.attackCooldown;
+      setState(m, 'recover', 0.5);
+    }
+    return;
+  }
+  if (m.state === 'recover') {
+    move(game, m, 0, 0, dt);
+    if (m.stateT <= 0) setState(m, 'chase', 0);
+    return;
+  }
+  if (t) {
+    m.cropT = null;
+    const dx = t.x - m.x;
+    const dy = t.y - m.y;
+    if (m.attackCd <= 0 && t.dist < 1.5) {
+      m.charging = false;
+      setState(m, 'windup', 0.35);
+      return;
+    }
+    if (m.attackCd <= 0 && t.dist < 7 && game.lineOfSight(m.layer, m.x, m.y, t.x, t.y)) {
+      m.charging = true;
+      m.dirX = dx / (t.dist || 1);
+      m.dirY = dy / (t.dist || 1);
+      setState(m, 'windup', m.def.windup);
+      return;
+    }
+    move(game, m, dx, dy, dt, 0.8);
+    return;
+  }
+  // fuçar plantações
+  if (m.cropT) {
+    const c = m.cropT;
+    if (!game.world.crops.has(`${m.layer}:${c.x}:${c.y}`)) {
+      m.cropT = null;
+      return;
+    }
+    const d = Math.hypot(c.x + 0.5 - m.x, c.y + 0.5 - m.y);
+    if (d > 1.1) {
+      move(game, m, c.x + 0.5 - m.x, c.y + 0.5 - m.y, dt, 0.7);
+      c.t = 0;
+      if (m.stateT <= -12) m.cropT = null; // desiste se não conseguir chegar
+      return;
+    }
+    move(game, m, 0, 0, dt);
+    c.t += dt;
+    if (c.t >= 1.25) {
+      game.boarEatCrop(m, c.x, c.y);
+      m.cropT = null;
+      m.cropCd = game.elapsed + 150;
+    }
+    return;
+  }
+  if (m.stateT <= 0 && game.elapsed >= (m.cropCd ?? 0) && Math.hypot(p.x - m.x, p.y - m.y) < 14) {
+    const crop = game.findCropNear(m.layer, m.x, m.y, 8);
+    if (crop) {
+      m.cropT = { x: crop.x, y: crop.y, t: 0 };
+      setState(m, 'wander', 0);
+      return;
+    }
+  }
+  if (m.stateT <= 0) {
+    const a = game.rng.float() * Math.PI * 2;
+    m.dirX = Math.cos(a);
+    m.dirY = Math.sin(a);
+    setState(m, game.rng.chance(0.5) ? 'wander' : 'idle', 1.5 + game.rng.float() * 2);
+  }
+  move(game, m, m.state === 'wander' ? m.dirX : 0, m.state === 'wander' ? m.dirY : 0, dt, 0.5);
 }

@@ -76,6 +76,9 @@ describe('Ato IV: Forja Etérea e automação avançada', () => {
     const g = forge4(32);
     g.dev.god = true;
     g.world.setObj(SURFACE, 3, -6, O.STORM_TOWER);
+    tick(g, 0.1);
+    expect(g.towerAmmoAt(3, -6)).toBe(0);
+    g.towerAmmo.set('3,-6', 8); // torres gastam munição real
     const mobs = [0, 1, 2].map((i) => g.spawnMob(CREATURES.goblin, 3.5 + i * 1.5, -3, SURFACE));
     mobs.forEach((m) => (m.hp = m.maxHp = 500));
     g.player.x = -8.5;

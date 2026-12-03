@@ -1,7 +1,7 @@
 import type { GearCategory } from './items';
 import { registerItem } from './items';
 
-export type EssenceEffect = 'herd' | 'web' | 'beetle' | 'bleed' | 'petrify' | 'impact' | 'burn' | 'pierce' | 'riposte' | 'phoenix' | 'dragon' | 'void';
+export type EssenceEffect = 'herd' | 'web' | 'beetle' | 'boar' | 'mist' | 'impact' | 'burn' | 'pierce' | 'riposte' | 'phoenix' | 'dragon' | 'void';
 
 export interface EssenceDef {
   id: string;
@@ -15,15 +15,15 @@ export interface EssenceDef {
 
 export const ESSENCES: Record<string, EssenceDef> = {
   ovelhaca: { id: 'ovelhaca', name: 'Essência de Ovelhaca', creature: 'ovelhaca', compatible: ['sword'], effect: 'herd', color: '#f0e8d8',
-    desc: 'Substitui o dano letal por empurrões fortes — ideal para conduzir animais.' },
+    desc: 'Toque do Pastor: substitui o dano por empurrões fortes — ideal para conduzir animais ao curral. Só nasce com filhotes de Ovelhaca.' },
   aranha: { id: 'aranha', name: 'Essência de Aranha', creature: 'aranha', compatible: ['bow'], effect: 'web', color: '#b080e0',
     desc: '35% de chance das flechas prenderem o alvo em teias por 1,5s.' },
   escaravelho: { id: 'escaravelho', name: 'Essência de Escaravelho', creature: 'escaravelho', compatible: ['pickaxe'], effect: 'beetle', color: '#e0a040',
     desc: '+1 de poder de mineração e +35% de velocidade contra minérios resistentes.' },
-  lobo: { id: 'lobo', name: 'Essência de Lobo', creature: 'lobo', compatible: ['spear', 'sword', 'rapier'], effect: 'bleed', color: '#d04040',
-    desc: 'Golpes causam sangramento (3 de dano/s por 4s).' },
-  cocatriz: { id: 'cocatriz', name: 'Essência de Cocatriz', creature: 'cocatriz', compatible: ['sword', 'rapier'], effect: 'petrify', color: '#c8c0a0',
-    desc: '20% de chance de petrificar o alvo por 1,5s (imóvel e indefeso).' },
+  javaporco: { id: 'javaporco', name: 'Essência de Javaporco', creature: 'javaporco', compatible: ['sword', 'spear', 'rapier', 'flail', 'axe', 'pickaxe'], effect: 'boar', color: '#4a7ad0',
+    desc: 'Investida Selvagem: o rolamento atropela inimigos (60% do dano da arma). Em machados e picaretas, Aríete: +30% de força contra árvores e rochas.' },
+  cocatriz: { id: 'cocatriz', name: 'Essência de Cocatriz', creature: 'cocatriz', compatible: ['sword', 'rapier', 'spear'], effect: 'mist', color: '#c8d8b8',
+    desc: 'Sopro da Cocatriz: o golpe solta uma névoa (raio de 2 blocos) que deixa os inimigos lentos por 1,5s. Recarga de 12s. Só nasce com filhotes de Cocatriz.' },
   salamandra: { id: 'salamandra', name: 'Essência de Salamandra', creature: 'salamandra', compatible: ['sword', 'spear', 'rapier', 'flail', 'chakram', 'bow'], effect: 'burn', color: '#ff7030',
     desc: 'Rara. Golpes incendeiam o alvo (queimadura: 4 de dano/s por 3s).' },
   matriarca: { id: 'matriarca', name: 'Essência da Matriarca', creature: 'matriarca', compatible: ['bow'], effect: 'pierce', color: '#e0c0ff',

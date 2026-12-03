@@ -281,15 +281,45 @@ export function objSprite(id: number, variant = 0, frame = 0): { img: HTMLCanvas
           px(ctx, h % 14, (h >>> 8) % 14, '#4a7a3a', 2, 2);
         }
       }) };
+    case O.PALISADE:
+      return { oy: -4, img: cached(`o:pal:${v}`, 16, 20, (ctx) => {
+        for (let i = 0; i < 4; i++) {
+          const x = i * 4;
+          const top = 1 + ((v + i) % 2);
+          px(ctx, x, top + 2, '#6a4a2a', 4, 18 - top);
+          px(ctx, x + 1, top + 2, '#8a643a', 2, 18 - top);
+          px(ctx, x + 1, top, '#a07a48', 2, 2);
+          px(ctx, x + 1, top - 1 < 0 ? 0 : top - 1, '#c09a60', 2, 1);
+        }
+        px(ctx, 0, 8, '#4a3018', 16, 1);
+        px(ctx, 0, 14, '#4a3018', 16, 1);
+      }) };
+    case O.TENT:
+      return { oy: -6, img: cached('o:tent', 16, 22, (ctx) => {
+        for (let y = 0; y < 16; y++) {
+          const w = Math.round(2 + y * 0.8);
+          px(ctx, 8 - w, y + 4, y % 5 === 0 ? '#6a4a2a' : '#9a7a50', w, 1);
+          px(ctx, 8, y + 4, y % 5 === 0 ? '#5a3a1c' : '#7a5a34', w, 1);
+        }
+        px(ctx, 6, 13, '#2a1a10', 4, 7);
+        px(ctx, 7, 1, '#5a3a1c', 2, 4);
+        px(ctx, 9, 1, '#c04030', 3, 2);
+      }) };
     case O.CHEST:
     case O.RUIN_CHEST:
+    case O.CAMP_CHEST:
       return { oy: 0, img: cached(`o:chest:${id}`, 16, 16, (ctx) => {
-        const b = id === O.CHEST ? '#9a6a30' : '#5a5040';
+        const b = id === O.CHEST ? '#9a6a30' : id === O.CAMP_CHEST ? '#7a4a2a' : '#5a5040';
         px(ctx, 2, 4, shade(b, -0.35), 12, 11);
         px(ctx, 3, 5, b, 10, 9);
         px(ctx, 3, 5, shade(b, 0.2), 10, 3);
         px(ctx, 2, 8, shade(b, -0.4), 12, 1);
         px(ctx, 7, 7, id === O.CHEST ? '#f0d060' : '#60e0ff', 2, 3);
+        if (id === O.CAMP_CHEST) {
+          px(ctx, 2, 4, '#c8c0a8', 2, 2);
+          px(ctx, 12, 4, '#c8c0a8', 2, 2);
+          px(ctx, 6, 11, '#3a3a3a', 4, 1);
+        }
         if (id === O.RUIN_CHEST) {
           px(ctx, 4, 11, '#60e0ff');
           px(ctx, 11, 11, '#60e0ff');
@@ -570,6 +600,22 @@ export function objSprite(id: number, variant = 0, frame = 0): { img: HTMLCanvas
       }) };
     case O.ABYSS_WALL:
       return { oy: 0, img: cached(`o:abw:${v}`, 16, 16, (ctx) => rockBlock(ctx, '#2e2838', v)) };
+    case O.DART_WORKSHOP:
+      return { oy: -2, img: cached(`o:dart:${frame}`, 16, 18, (ctx) => {
+        px(ctx, 1, 6, '#3a3440', 14, 12);
+        px(ctx, 2, 7, '#8a7050', 12, 10);
+        px(ctx, 2, 7, '#a88a62', 12, 2);
+        px(ctx, 0, 3, '#6a4a2a', 16, 4);
+        px(ctx, 1, 3, '#8a643a', 14, 1);
+        // bancada de flechas
+        for (let i = 0; i < 4; i++) {
+          px(ctx, 4 + i * 2, 10, '#d8c8a0', 1, 5);
+          px(ctx, 4 + i * 2, 9, '#c0c0c8', 1, 1);
+          px(ctx, 4 + i * 2, 15, '#c04030', 1, 1);
+        }
+        disk(ctx, 13, 4.5, 2.5, (dx, dy) => (Math.hypot(dx, dy) < 1 ? '#2a2420' : '#d0a050'));
+        px(ctx, 13 + (frame ? 1 : 0), 1, '#d0a050', 1, 1);
+      }) };
     case O.STORAGE:
     case O.HARVESTER:
     case O.EXTRACTOR:
@@ -683,30 +729,95 @@ export function nexusSprite(active: boolean, frame: number): HTMLCanvasElement {
 }
 
 // ---------------- Personagens ----------------
-const PLAYER_TOP = [
-  '...hhhhh....',
-  '..hhhhhhhh..',
-  '..hhssssh...',
-  '..hssesse...',
-  '..hssssss...',
-  '...ssssk....',
-  '..TttttT....',
-  '.sTttttttTs.',
-  '.s.ttbbtt.s.',
-  '...tttttt...',
-];
-const PLAYER_LEGS = [
-  ['...pp..pp...', '...pp..pp...', '...oo..oo...'],
-  ['..pp....pp..', '..pp....pp..', '..oo....oo..'],
-  ['....pppp....', '....pppp....', '....oooo....'],
-];
-const PLAYER_PAL = { h: '#5a3a20', s: '#f0c090', e: '#202020', k: '#d8a070', t: '#3a6ab0', T: '#2a4a80', b: '#6a4020', p: '#4a3a30', o: '#2a1a10' };
+/**
+ * Daniel — protagonista. Pixel art baseada na arte original do autor:
+ * cabelo castanho bagunçado, capa vermelha com broche dourado, camisa creme,
+ * cinto de couro, luvas, calça escura, botas e mochila.
+ */
+const DANIEL_PAL: Record<string, string> = {
+  d: '#3e200c', h: '#6e3c1a', H: '#a0622e',
+  s: '#f2c49a', S: '#d49a70', e: '#2a1a10',
+  r: '#b23a28', R: '#7a2216', g: '#e8b840',
+  c: '#ecdfc0', C: '#c4b08a', l: '#7a4a26',
+  b: '#5e3618', B: '#e0b040', p: '#4a2e1c', o: '#2a180c',
+  k: '#a87444', K: '#6e4824',
+};
+const DANIEL_BODY: Record<'down' | 'up' | 'side', string[]> = {
+  down: [
+    '....dhhhhd....',
+    '...dhHhhHhd...',
+    '..dhhhHhhHhd..',
+    '..dhhhhhhhhd..',
+    '..dhshhhhshd..',
+    '...hssssssh...',
+    '...sesssses...',
+    '...Sssssssss..',
+    '.....SssS.....',
+    '...rrrggrrr...',
+    '..rRccCcccRr..',
+    '..lrccCcccrl..',
+    '..lrbbBBbbrl..',
+    '...Rpppppp R..',
+  ],
+  up: [
+    '....dhhhhd....',
+    '...dhHhhHhd...',
+    '..dhhhHhhHhd..',
+    '..dhhhhhhhhd..',
+    '..dhhhHhhhhd..',
+    '...dhhhhhhd...',
+    '...dhhhhhhd...',
+    '....dhhhhd....',
+    '.....SssS.....',
+    '...rrrrrrrr...',
+    '..rRkkkkkkRr..',
+    '..lrkKkkKkrl..',
+    '..lRkkkkkkRl..',
+    '...RrrrrrrR...',
+  ],
+  side: [
+    '.....dhhhd....',
+    '....dhHhhhd...',
+    '...dhhhHhhhd..',
+    '..dhhhhhhhhd..',
+    '..dhhhhhhsh...',
+    '..dhhhhsssss..',
+    '...dhhhssess..',
+    '...dhhSsssss..',
+    '.....SsssS....',
+    '...rrrrgcc....',
+    '..kRrcccccc...',
+    '..kKrcclcc....',
+    '..kRbbbBbb....',
+    '...Rpppppp....',
+  ],
+};
+const DANIEL_LEGS: Record<'down' | 'up' | 'side', string[][]> = {
+  down: [
+    ['....pp..pp....', '....pp..pp....', '....oo..oo....'],
+    ['....pp..pp....', '....oo..pp....', '........oo....'],
+    ['....pp..pp....', '....pp..oo....', '....oo........'],
+  ],
+  up: [
+    ['....pp..pp....', '....pp..pp....', '....oo..oo....'],
+    ['....pp..pp....', '....oo..pp....', '........oo....'],
+    ['....pp..pp....', '....pp..oo....', '....oo........'],
+  ],
+  side: [
+    ['.....pp.pp....', '.....pp.pp....', '.....oo.ooo...'],
+    ['....pp...pp...', '...pp.....pp..', '...oo.....ooo.'],
+    ['.....pppp.....', '......pp......', '......ooo.....'],
+  ],
+};
 
-export function playerSprite(frame: number): HTMLCanvasElement {
-  const key = `player:${frame}`;
+export type DanielDir = 'down' | 'up' | 'side';
+
+export function playerSprite(frame: number, dir: DanielDir = 'side'): HTMLCanvasElement {
+  const key = `daniel:${dir}:${frame}`;
   let c = cache.get(key);
   if (!c) {
-    c = fromMap([...PLAYER_TOP, ...PLAYER_LEGS[frame]], PLAYER_PAL);
+    const rows = [...DANIEL_BODY[dir], ...DANIEL_LEGS[dir][frame]].map((r) => r.replace(/ /g, '.'));
+    c = fromMap(rows, DANIEL_PAL);
     cache.set(key, c);
   }
   return c;
@@ -734,18 +845,18 @@ const MOBS: Record<string, { rows: string[][]; pal: Record<string, string> }> = 
       ['.l..l.KK.l..l.', 'l..l.KKKKl..l..', '..llKkkkkKll..', 'lllKkkkkkkKlll', '..lkkekkekkl..', 'l..lkkkkkkl..l', '.l.l.kkkk.l.l.', '......kk......'],
     ],
   },
-  lobo: {
-    pal: { w: '#8a8a94', W: '#5a5a64', l: '#c0c0c8', e: '#ffe060', n: '#202020' },
+  javaporco: {
+    pal: { b: '#3a5aa8', B: '#22366a', l: '#7aa0e0', e: '#ffd040', t: '#f4ead0', n: '#6a4a5a', N: '#3a2a34', k: '#1a1420' },
     rows: [
-      ['............w..', '...........www.', '..wwwwwwwwwwwewn', '.wwwwwwwwwwwwww.', 'wwwlllllllwwww..', 'w.wwwwwwwwwww...', '..WW.WW..WW.WW..', '..WW.WW..WW.WW..'],
-      ['............w..', '...........www.', '..wwwwwwwwwwwewn', '.wwwwwwwwwwwwww.', 'wwwlllllllwwww..', 'w.wwwwwwwwwww...', '.WW..WW.WW..WW..', 'WW...WW.WW...WW.'],
+      ['.........ll.....', '......lllbbl....', '...llbbbbbbbbb..', '..lbbbbbbbbbbeb.', '.BbbbbbbbbbbbbnN', '.BBbbbbbbbbbbtt.', '..BBBBBBBBBBB...', '..kk.kk...kk.kk.', '..kk.kk...kk.kk.'],
+      ['.........ll.....', '......lllbbl....', '...llbbbbbbbbb..', '..lbbbbbbbbbbeb.', '.BbbbbbbbbbbbbnN', '.BBbbbbbbbbbbtt.', '..BBBBBBBBBBB...', '.kk..kk..kk..kk.', 'kk....kk.kk...kk'],
     ],
   },
   ovelhaca: {
-    pal: { f: '#f4f0e8', F: '#d8d0c8', k: '#2a2a2a', s: '#3a3030', e: '#ffffff', l: '#3a3030', p: '#e8a0a0' },
+    pal: { f: '#f2e6c8', F: '#d4c4a0', m: '#b08a5a', h: '#5a4030', s: '#ecd0b8', p: '#e89090', e: '#2a2020', l: '#4a3a30' },
     rows: [
-      ['...ffkkfff....', '..fffkkffffss.', '.ffkkffffffsse', '.fffffffkkfss.', '.ffffffkkkff..', '..FFFFFpFFF...', '..l.l...l.l...', '..l.l...l.l...'],
-      ['...ffkkfff....', '..fffkkffffss.', '.ffkkffffffsse', '.fffffffkkfss.', '.ffffffkkkff..', '..FFFFFpFFF...', '.l..l..l..l...', '.l..l..l..l...'],
+      ['..ffff........', '.ffmfff..hh...', 'fffffffffhsh..', 'ffmffffffssse.', 'fffffmffffspp.', '.FfffffffFF...', '..FFFFFFFF....', '..l.l...l.l...', '..l.l...l.l...'],
+      ['..ffff........', '.ffmfff..hh...', 'fffffffffhsh..', 'ffmffffffssse.', 'fffffmffffspp.', '.FfffffffFF...', '..FFFFFFFF....', '.l..l..l..l...', '.l..l..l..l...'],
     ],
   },
   escaravelho: {
@@ -757,11 +868,18 @@ const MOBS: Record<string, { rows: string[][]; pal: Record<string, string> }> = 
   },
 };
 
-MOBS.cocatriz = {
-  pal: { w: '#e8e0c8', W: '#b8a888', c: '#c04030', y: '#e0a030', e: '#202020', g: '#9a9a88', t: '#6a8a5a' },
+MOBS.hobgoblin = {
+  pal: { o: '#c06a3a', O: '#8a4424', e: '#ffe040', k: '#201010', a: '#5a5a66', A: '#3a3a44', l: '#8a8a98', b: '#5a3a20', t: '#e8e0c8' },
   rows: [
-    ['......cc....', '.....cwwc...', '.....wwew...', '....Wwwwyy..', 't..wwwwww...', 'tt.wWwwww...', '.tWWwwwww...', '..WWWWww....', '....y..y....', '...yy.yy....'],
-    ['......cc....', '.....cwwc...', '.....wwew...', '....Wwwwyy..', 't..wwwwww...', 'tt.wWwwww...', '.tWWwwwww...', '..WWWWww....', '...y...y....', '..yy..yy....'],
+    ['..o..oooo..o..', '..oo.oooo.oo..', '...ooeokeoo...', '...oooooooo...', '...oOtkktOo...', '..aaallllaaa..', '.oaAaaaaaaAao.', '.o.aAaaaaAa.o.', '...bbbbbbbb...', '...aaa..aaa...', '...AA....AA...', '..bbb....bbb..'],
+    ['..o..oooo..o..', '..oo.oooo.oo..', '...ooeokeoo...', '...oooooooo...', '...oOtkktOo...', '..aaallllaaa..', '.oaAaaaaaaAao.', '.o.aAaaaaAa.o.', '...bbbbbbbb...', '..aaa....aaa..', '..AA......AA..', '.bbb......bbb.'],
+  ],
+};
+MOBS.cocatriz = {
+  pal: { c: '#d03828', w: '#f0e6cc', W: '#c8b890', b: '#8a5a30', B: '#5e3a1c', y: '#e0a030', e: '#202020', t: '#6a8a5a', T: '#4a6a3a' },
+  rows: [
+    ['.......cc...', '......cwwc..', '......wwew..', '.....Wwwwyy.', 'tT..wwwwww..', 'T.Twbbbwww..', 'T..bbBbwww..', '.TTWbbbWW...', '.....y..y...', '....yy.yy...'],
+    ['.......cc...', '......cwwc..', '......wwew..', '.....Wwwwyy.', 'tT..wwwwww..', 'T.Twbbbwww..', 'T..bbBbwww..', '.TTWbbbWW...', '....y...y...', '...yy..yy...'],
   ],
 };
 MOBS.golem = {
@@ -806,12 +924,9 @@ MOBS.tita = {
     ['....llllll....', '...lssssssS...', '..lsoOssOosS..', '..ssssssssSS..', '.ll.sSooSS.ll.', 'lsslssooss.Sss', 'lss.ssssssS.sS', 'SS..smssmsS..S', '....sSSSSS....', '..SsS....SsS..', '.SSSS....SSSS.'],
   ],
 };
-MOBS.lobo_corrompido = {
-  pal: { w: '#5a3a6a', W: '#3a2048', l: '#9a60c0', e: '#ff40ff', n: '#202020', c: '#c050e0' },
-  rows: [
-    ['..........c.w..', '...........www.', '..wwcwwwcwwwwewn', '.wwwwwwwwwwwwww.', 'wwwlllllllwwww..', 'w.wwwwwwwwwww...', '..WW.WW..WW.WW..', '..WW.WW..WW.WW..'],
-    ['..........c.w..', '...........www.', '..wwcwwwcwwwwewn', '.wwwwwwwwwwwwww.', 'wwwlllllllwwww..', 'w.wwwwwwwwwww...', '.WW..WW.WW..WW..', 'WW...WW.WW...WW.'],
-  ],
+MOBS.javaporco_corrompido = {
+  pal: { b: '#5a3a7a', B: '#2e1a48', l: '#c060f0', e: '#ff40ff', t: '#e0d0f0', n: '#4a2a4a', N: '#2a1428', k: '#140a1a' },
+  rows: MOBS.javaporco.rows,
 };
 MOBS.espectro = {
   pal: { s: '#c0c8f0', S: '#8088c0', e: '#202040', g: '#e0e8ff' },
@@ -943,6 +1058,19 @@ export function itemIcon(id: string): HTMLCanvasElement {
         px(ctx, 3, 5, '#e8eef4', 10, 10);
         px(ctx, 4, 6, '#ffffff', 8, 6);
         px(ctx, 3, 9, '#8ab0d0', 10, 1);
+        break;
+      case 'fang':
+        line(5, 2, 4, 8, c, 2);
+        line(4, 8, 7, 13, c, 2);
+        line(7, 13, 11, 14, shade(c, -0.25), 2);
+        px(ctx, 5, 3, '#ffffff', 1, 3);
+        break;
+      case 'feather':
+        line(3, 14, 12, 2, '#5a3a20');
+        for (let i = 0; i < 8; i++) {
+          line(4 + i, 12 - i * 1.3, 7 + i, 13 - i * 1.3, i % 3 === 0 ? shade(c, 0.35) : c);
+          line(4 + i, 12 - i * 1.3, 3 + i, 9 - i * 1.3, shade(c, -0.2));
+        }
         break;
       case 'egg':
         disk(ctx, 8, 9, 5, (dx, dy) => (dx + dy < -2 ? '#ffffff' : c));

@@ -5,7 +5,7 @@ import { Rng, hash2 } from '../engine/rng';
 import { moveBody, overlapsSolid, angleDiff, pointSegment } from '../engine/collision';
 import type { Input } from '../engine/input';
 import { G, O, objDef, groundDef, type Drop as TileDrop } from '../content/tiles';
-import { item, CATEGORIES, type Rarity, gearItemId, gearMaterials, type GearCategory } from '../content/items';
+import { item, CATEGORIES, type Rarity, gearItemId, gearMaterials, type GearCategory, type MaterialId } from '../content/items';
 import { CREATURES, type CreatureDef, type StatusId, type Biome } from '../content/creatures';
 import { essence, essenceItemId, ESSENCES } from '../content/essences';
 import { LOOT } from '../content/loot';
@@ -127,7 +127,7 @@ export const OBJECTIVES: Objective[] = [
   { id: 'essencia', text: 'Insira uma essência em um equipamento' },
   { id: 'colheita', text: 'Plante, irrigue e colha uma plantação' },
   { id: 'armadura', text: 'Fabrique e equipe uma armadura' },
-  { id: 'invasao', text: 'Sobreviva a uma invasão à Forja' },
+  { id: 'invasao', text: 'Limpe um acampamento goblin (ou repila uma invasão à Forja)' },
 ];
 
 export interface BestiaryEntry {
@@ -180,7 +180,11 @@ export class Game {
   waves: Wave[] = [];
   hazards: Hazard[] = [];
   private machines = new Map<string, { x: number; y: number; id: number; cd: number; status: 'on' | 'idle' | 'off' }>();
-  defense = { wave: 0, nextDay: 0, warned: false, active: false };
+  defense = { wave: 0, nextDay: 0, warned: false, active: false, enabled: false };
+  /** munição carregada em cada torre (disparos), chave "x,y" */
+  towerAmmo = new Map<string, number>();
+  /** celular: menos partículas */
+  lowFx = false;
   bestiary: Record<string, BestiaryEntry> = {};
   objectives = new Set<string>();
   ui = {
@@ -239,7 +243,7 @@ export class Game {
     return {
       x: SPAWN.x, y: SPAWN.y, r: 0.3, layer: SURFACE, hp: 100, maxHp: 100, aim: 0, facing: 1, moving: false, walkT: 0,
       rollT: 0, rollCd: 0, rollDx: 0, rollDy: 0, invuln: 0, hurtT: 0, attackCd: 0, swing: null, charge: 0, statuses: [],
-      lastDamageT: -99, selected: 0, eatCd: 0, dead: false, deathT: 0, spin: 0, spinAngle: 0, spinHits: new Map(), ripT: 0,
+      lastDamageT: -99, selected: 0, eatCd: 0, dead: false, deathT: 0, spin: 0, spinAngle: 0, spinHits: new Map(), ripT: 0, rollHits: new Set(),
     };
   }
 
@@ -279,7 +283,7 @@ export class Game {
 
   burst(x: number, y: number, color: string, n = 8, speed = 3, layer = this.player.layer) {
     for (let i = 0; i < n; i++) {
-      if (this.particles.length > 600) this.particles.shift();
+      if (this.particles.length > (this.lowFx ? 220 : 600)) this.particles.shift();
       const a = this.rng.float() * Math.PI * 2;
       const s = speed * (0.3 + this.rng.float());
       this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5, max: 0.5, color, size: 1 + this.rng.int(0, 1), layer });
@@ -411,11 +415,25 @@ export class Game {
   }
 
   // ---------- Loop ----------
+  /** painéis que pausam a simulação */
+  paused() {
+    return this.ui.panel !== 'none' && this.ui.panel !== 'ending' && !this.player.dead;
+  }
+
   update(dt: number) {
     dt = Math.min(dt, 0.05);
-    this.elapsed += dt;
     const inp = this.input;
     if (inp) this.handleKeys(inp);
+    if (this.paused()) {
+      for (const t of this.ui.toasts) t.t -= dt;
+      if (this.ui.toasts.some((t) => t.t <= 0)) {
+        this.ui.toasts = this.ui.toasts.filter((t) => t.t > 0);
+        this.changed();
+      }
+      inp?.endFrame();
+      return;
+    }
+    this.elapsed += dt;
 
     this.time.hour += (dt * 24) / DAY_LENGTH;
     if (this.time.hour >= 24) {
@@ -428,6 +446,7 @@ export class Game {
     for (const m of this.mobs) if (m.layer === this.player.layer || m.invasion) updateMob(this, m, dt), this.tickStatuses(m, dt);
     this.updateProjectiles(dt);
     this.updateThrown(dt);
+    this.updateClouds(dt);
     this.updateDrops(dt);
     this.updateCrops(dt);
     this.updateTowers(dt);
@@ -444,6 +463,7 @@ export class Game {
     }
     this.updateDefense();
     this.spawnLogic(dt);
+    this.updateCamps(dt);
     this.updateFx(dt);
     this.updateObjectives();
 
@@ -507,6 +527,7 @@ export class Game {
     if (this.forge.active && !this.forge.weakened && this.inNexusRadius(p.x, p.y, p.layer)) regen += 3;
     if (p.statuses.some((s) => s.id === 'regen')) regen += 2;
     regen += this.equipStats().regen;
+    p.maxHp = this.maxHpFor();
     p.hp = Math.min(p.maxHp, p.hp + regen * dt);
 
     if (!inp) return;
@@ -536,6 +557,7 @@ export class Game {
       p.rollDx = ml > 0 ? mx : Math.cos(p.aim);
       p.rollDy = ml > 0 ? my : Math.sin(p.aim);
       p.charge = 0;
+      p.rollHits.clear();
       this.burst(p.x, p.y + 0.3, '#c8b890', 6, 2);
       this.sfx('roll');
     }
@@ -545,6 +567,7 @@ export class Game {
       p.rollT -= dt;
       vx = p.rollDx * 10.5;
       vy = p.rollDy * 10.5;
+      this.rollTrample();
     } else {
       let speed = 4.4 * (1 + this.equipStats().speed);
       if (p.charge > 0) speed *= 0.55;
@@ -607,14 +630,150 @@ export class Game {
     // (tratado em updateDrops)
   }
 
+  /** Essência de Javaporco: o rolamento atropela inimigos. */
+  private rollTrample() {
+    const p = this.player;
+    const stack = this.selectedStack;
+    if (stack?.gear?.essence !== 'javaporco') return;
+    const st = gearStats(stack);
+    if (!st || st.category === 'axe' || st.category === 'pickaxe') return;
+    for (const m of this.mobs) {
+      if (m.layer !== p.layer || m.tamed || p.rollHits.has(m.uid) || !m.def.hostile) continue;
+      if (Math.hypot(m.x - p.x, m.y - p.y) > m.r + p.r + 0.25) continue;
+      p.rollHits.add(m.uid);
+      this.damageMob(m, st.damage * 0.6, p.rollDx * st.knockback * 1.5, p.rollDy * st.knockback * 1.5, {});
+      this.floatText(m.x, m.y - 1.1, 'atropelado!', '#7aa0e0', m.layer);
+    }
+  }
+
+  // ---------- Javaporco e plantações ----------
+  findCropNear(layer: number, x: number, y: number, r: number): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bd = r;
+    for (const [key, c] of this.world.crops) {
+      if (c.stage < 2) continue;
+      const [l, xs, ys] = key.split(':');
+      if (+l !== layer) continue;
+      const d = Math.hypot(+xs + 0.5 - x, +ys + 0.5 - y);
+      if (d < bd) {
+        bd = d;
+        best = { x: +xs, y: +ys };
+      }
+    }
+    return best;
+  }
+
+  boarEatCrop(m: Mob, x: number, y: number) {
+    const key = tileKey(m.layer, x, y);
+    if (!this.world.crops.has(key)) return;
+    this.world.crops.delete(key);
+    this.world.setObj(m.layer, x, y, O.NONE);
+    this.burst(x + 0.5, y + 0.5, '#8ac050', 12, 2.5, m.layer);
+    this.floatText(x + 0.5, y, 'arrancada!', '#ff9070', m.layer);
+    this.sfx('chop', x, y);
+    const p = this.player;
+    if (p.layer === m.layer && Math.hypot(p.x - x, p.y - y) < 20) this.toast('Um Javaporco Azul arrancou uma plantação! Cercas protegem a horta.', '#ffb070');
+  }
+
+  // ---------- Névoa da Cocatriz ----------
+  clouds: { x: number; y: number; r: number; t: number; tele: number; layer: number; from: 'player' | 'wild' }[] = [];
+  private mistReadyAt = 0;
+
+  spawnCloud(x: number, y: number, layer: number, r: number, from: 'player' | 'wild', tele = 0) {
+    this.clouds.push({ x, y, r, t: 0.95 + tele, tele, layer, from });
+    if (tele <= 0) this.burst(x, y, '#d8e8d0', 18, 2.5, layer);
+  }
+
+  /** Cocatriz ferida ou diante de um Javaporco prepara a nuvem defensiva (0,65s). */
+  cocatrizAlarm(m: Mob) {
+    if ((m.cloudCd ?? 0) > this.elapsed) return;
+    m.cloudCd = this.elapsed + 25;
+    this.spawnCloud(m.x, m.y, m.layer, 2, 'wild', 0.65);
+    this.floatText(m.x, m.y - 1, 'névoa!', '#d8e8d0', m.layer);
+  }
+
+  private updateClouds(dt: number) {
+    const p = this.player;
+    for (const c of this.clouds) {
+      const wasTele = c.tele > 0;
+      c.tele -= dt;
+      c.t -= dt;
+      if (wasTele && c.tele <= 0) this.burst(c.x, c.y, '#d8e8d0', 18, 2.5, c.layer);
+      if (c.tele > 0) continue;
+      const blocked = (x: number, y: number) => !this.lineOfSight(c.layer, c.x, c.y, x, y);
+      if (c.from === 'wild' && c.layer === p.layer && !p.dead && Math.hypot(p.x - c.x, p.y - c.y) < c.r + p.r && !blocked(p.x, p.y) && !p.statuses.some((s) => s.id === 'slow')) {
+        this.addStatus(p, 'slow', 1.5);
+      }
+      for (const m of this.mobs) {
+        if (m.layer !== c.layer || m.tamed || m.def.boss || m.def.id === 'cocatriz') continue;
+        if (c.from === 'player' && !m.def.hostile) continue;
+        if (Math.hypot(m.x - c.x, m.y - c.y) < c.r + m.r && !blocked(m.x, m.y)) this.addStatus(m, 'slow', 1.5);
+      }
+    }
+    this.clouds = this.clouds.filter((c) => c.t > 0);
+  }
+
+  /** Vida máxima cresce com o nível da Forja e com a armadura. */
+  maxHpFor() {
+    const lvl = this.forge.active ? this.forge.level : 0;
+    return 100 + lvl * 15 + this.equipStats().maxHp;
+  }
+
   private warn(text: string) {
     if (this.warnCd > 0) return;
     this.warnCd = 1.2;
     this.floatText(this.player.x, this.player.y - 1, text, '#ffb0a0');
   }
 
+  /** No toque, a ferramenta escolhe sozinha o bloco útil mais próximo (à frente tem prioridade). */
+  private touchTile(reach: number): { x: number; y: number } | null {
+    const p = this.player;
+    const stack = this.selectedStack;
+    const d = stack ? item(stack.id) : null;
+    const L = p.layer;
+    const dir = this.lastMoveDir;
+    if (d?.kind === 'placeable') {
+      const fx = Math.floor(p.x + dir.x * 1.1);
+      const fy = Math.floor(p.y + dir.y * 1.1);
+      return { x: fx, y: fy };
+    }
+    const cat = d?.gear?.category;
+    const ok = (x: number, y: number): boolean => {
+      const o = this.world.obj(L, x, y);
+      const g = this.world.ground(L, x, y);
+      if (d?.tool === 'hoe') return groundDef(g).tillable && (o === O.NONE || o === O.TALL_GRASS || o === O.FLOWER);
+      if (d?.tool === 'can') return g === G.TILLED;
+      if (d?.kind === 'seed') return o === O.NONE && (g === G.TILLED || g === G.TILLED_WET);
+      if (o === O.CROP) {
+        const c = this.world.crops.get(tileKey(L, x, y));
+        if (stack?.id === 'farinha_osso') return !!c && c.stage < 3;
+        return !!c && c.stage >= 3;
+      }
+      const od = objDef(o);
+      if (cat === 'pickaxe' || cat === 'axe') return o !== O.NONE && !!od.tool && (od.tool === cat || od.tool === 'any') && o !== O.CHEST;
+      return od.tool === 'any' && cat === 'sword';
+    };
+    let best: { x: number; y: number } | null = null;
+    let bs = Infinity;
+    const R = Math.ceil(reach);
+    for (let ty = Math.floor(p.y) - R; ty <= Math.floor(p.y) + R; ty++)
+      for (let tx = Math.floor(p.x) - R; tx <= Math.floor(p.x) + R; tx++) {
+        const dx = tx + 0.5 - p.x;
+        const dy = ty + 0.5 - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > reach || !ok(tx, ty)) continue;
+        const score = dist - ((dx * dir.x + dy * dir.y) / (dist || 1)) * 0.9;
+        if (score < bs) {
+          bs = score;
+          best = { x: tx, y: ty };
+        }
+      }
+    return best;
+  }
+
   private targetTile(reach: number): { x: number; y: number } | null {
     const p = this.player;
+    if (this.input?.touchMode) return this.touchTile(reach);
     const mw = this.mouseWorld();
     const tx = Math.floor(mw.x);
     const ty = Math.floor(mw.y);
@@ -927,8 +1086,16 @@ export class Game {
     const s = i >= 0 ? this.inventory.slots[i] : null;
     if (!s?.gear) return;
     s.gear.durability = Math.max(0, s.gear.durability - 1);
-    if (s.gear.durability === 0) this.toast(`${displayName(s)} quebrou! Repare-o na Forja.`, '#ff9070');
-    else if (s.gear.durability === Math.floor(s.gear.maxDurability * 0.15)) this.toast(`${displayName(s)} está quase quebrando.`, '#ffd070');
+    if (s.gear.durability === 0) {
+      // decisão do autor: o equipamento e a essência se perdem ao quebrar
+      const ess = s.gear.essence ? essence(s.gear.essence) : null;
+      this.inventory.slots[i] = null;
+      this.toast(`${displayName(s)} se partiu${ess ? ` — a ${ess.name} se perdeu com ele` : ''}!`, '#ff9070');
+      this.burst(this.player.x, this.player.y, '#c0c0c0', 12, 3);
+      this.sfx('break');
+      if (this.player.swing?.uid === uid) this.player.swing = null;
+    } else if (s.gear.durability === Math.floor(s.gear.maxDurability * 0.25)) this.toast(`${displayName(s)} está desgastado (25%). Repare na Forja.`, '#ffd070');
+    else if (s.gear.durability === Math.floor(s.gear.maxDurability * 0.1)) this.toast(`⚠ ${displayName(s)} vai quebrar em breve (10%)!`, '#ff9070');
     this.changed();
   }
 
@@ -956,6 +1123,7 @@ export class Game {
     const cur = this.world.damage.get(key) ?? { dmg: 0, t: 0 };
     let power = st.toolPower;
     if (stack.gear?.essence === 'escaravelho' && od.hardness >= 2) power *= 1.35;
+    if (stack.gear?.essence === 'javaporco') power *= 1.3;
     cur.dmg += power;
     cur.t = this.elapsed;
     this.world.damage.set(key, cur);
@@ -982,6 +1150,13 @@ export class Game {
       if (od.tool !== 'any') this.sfx('break', x, y);
     }
     if (od.structure) this.towers = this.towers.filter((t) => t.x !== x || t.y !== y);
+    if (TOWER_IDS.has(oid) && layer === SURFACE) {
+      const left = this.towerAmmo.get(`${x},${y}`) ?? 0;
+      this.towerAmmo.delete(`${x},${y}`);
+      const [it, per] = this.towerAmmoTypes(oid)[0];
+      const back = Math.floor(left / per);
+      if (back > 0) this.spawnDrop(x + 0.5, y + 0.5, SURFACE, { id: it, count: back });
+    }
   }
 
   dropLoot(drops: TileDrop[], x: number, y: number, layer: number) {
@@ -1087,6 +1262,15 @@ export class Game {
     for (const c of cand) {
       const o = this.world.obj(L, c.x, c.y);
       if (o === O.CHEST || o === O.RUIN_CHEST) return this.openChest(L, c.x, c.y, o === O.RUIN_CHEST);
+      if (TOWER_IDS.has(o)) return this.feedTower(c.x, c.y, o);
+      if (o === O.CAMP_CHEST) {
+        const ck = this.campOfChest(c.x, c.y);
+        if (ck && !this.campsCleared.has(ck)) {
+          this.toast('Trancado — derrote os guardas do acampamento.', '#ff9060');
+          return;
+        }
+        return this.openChest(L, c.x, c.y, true);
+      }
       if (o === O.CAVE_ENTRANCE) return this.changeLayer(CAVE, c.x, c.y);
       if (o === O.DESCENT) return this.changeLayer(L + 1, c.x, c.y);
       if (o === O.INSCRIPTION) return this.readInscription(L, c.x, c.y);
@@ -1121,6 +1305,11 @@ export class Game {
       for (let dx = -1; dx <= 1; dx++) {
         const o = this.world.obj(L, Math.floor(p.x) + dx, Math.floor(p.y) + dy);
         if (o === O.CHEST || o === O.RUIN_CHEST) return '[E] Abrir baú';
+        if (TOWER_IDS.has(o)) return `[E] Abastecer torre (${this.towerAmmoAt(Math.floor(p.x) + dx, Math.floor(p.y) + dy)}/${Game.TOWER_CAP})`;
+        if (o === O.CAMP_CHEST) {
+          const ck = this.campOfChest(Math.floor(p.x) + dx, Math.floor(p.y) + dy);
+          return ck && !this.campsCleared.has(ck) ? 'Baú trancado — derrote os guardas' : '[E] Abrir o baú do acampamento';
+        }
         if (o === O.CAVE_ENTRANCE) return '[E] Descer à caverna';
         if (o === O.LADDER_UP) return L === ABYSS ? '[E] Subir às Cavernas Intermediárias' : L === DEEP ? '[E] Subir às Cavernas Superficiais' : '[E] Subir à superfície';
         if (o === O.DESCENT) return L === DEEP ? '[E] Descer às Cavernas Profundas' : '[E] Descer às Cavernas Intermediárias';
@@ -1172,9 +1361,14 @@ export class Game {
     if (!this.world.chests.has(key)) {
       const slots: (ItemStack | null)[] = new Array(CHEST_SIZE).fill(null);
       if (ancient) {
-        const items = this.rollLoot(layer === SURFACE ? 'ruin' : 'cave', hash2(this.seed, x * 7 + layer, y));
+        // a qualidade do saque acompanha a profundidade e o avanço da campanha
+        const campK = layer === SURFACE ? this.campOfChest(x, y) : null;
+        const campTier = campK ? this.campRank(x, y) : 0;
+        const tier = Math.max(layer === DEEP ? 1 : layer === ABYSS ? 2 : 0, Math.min(3, this.act - 1), campTier);
+        const items = this.rollLoot(layer === SURFACE ? 'ruin' : 'cave', hash2(this.seed, x * 7 + layer, y), tier);
         // primeira ruína garante um Núcleo Rúnico
         if (layer === SURFACE && x === -32 && y === -24 && !items.some((s) => s.id === 'nucleo_runico')) items.push({ id: 'nucleo_runico', count: 1 });
+        if (campK) items.push({ id: 'flecha', count: 8 + campTier * 4 }, { id: 'carvao', count: 3 });
         items.forEach((s, i) => (slots[i] = s));
       }
       this.world.chests.set(key, slots);
@@ -1184,16 +1378,18 @@ export class Game {
     this.changed();
   }
 
-  rollLoot(table: 'ruin' | 'cave', seed: number): ItemStack[] {
+  rollLoot(table: 'ruin' | 'cave', seed: number, tier = 0): ItemStack[] {
     const rng = new Rng(seed);
     const t = LOOT[table];
+    const ladder: MaterialId[] = ['madeira', 'pedra', 'cobre', 'ferro', 'prata', 'mithril'];
+    const up = (m: MaterialId) => ladder[Math.min(ladder.length - 1, ladder.indexOf(m) + tier)] ?? m;
     const out: ItemStack[] = [];
     const n = rng.int(t.gearRolls[0], t.gearRolls[1]);
     for (let i = 0; i < n; i++) {
       const cat = rng.weighted(t.gearCategories);
-      let mat = rng.weighted(t.materials);
+      let mat = up(rng.weighted(t.materials));
       const id = gearItemId(cat, mat);
-      const rarity = rng.weighted(t.rarities);
+      const rarity = tier >= 2 && rng.chance(0.25) ? 'raro' : rng.weighted(t.rarities);
       try {
         out.push(createGear(id, rng, { rarity, worn: rng.chance(0.4) }));
       } catch {
@@ -1273,6 +1469,14 @@ export class Game {
   damageMob(m: Mob, dmg: number, kbx: number, kby: number, opts: { crit?: boolean; essence?: string | null; dot?: boolean; web?: boolean; silver?: boolean; tower?: boolean; slow?: boolean } = {}) {
     if (m.hp <= 0) return;
     const ess = essence(opts.essence ?? null);
+    // animais domesticados não são feridos por golpes (só empurrados pela Essência de Ovelhaca)
+    if (m.tamed && !opts.dot) {
+      if (ess?.effect === 'herd') {
+        m.kbx += kbx * 3;
+        m.kby += kby * 3;
+      }
+      return;
+    }
     let final = dmg;
     const potency = opts.silver ? 1.5 : 1;
     if (!opts.dot && !opts.tower) {
@@ -1298,6 +1502,15 @@ export class Game {
       opts.crit = true;
       final *= 2;
       this.floatText(m.x, m.y - 1.4, 'contra-ataque!', '#c0c8e0', m.layer);
+    }
+    if (!opts.dot && this.hobBlocks(m, kbx, kby)) {
+      final *= ess?.effect === 'impact' ? 0.5 : 0;
+      kbx *= 0.2;
+      kby *= 0.2;
+      this.floatText(m.x, m.y - 1.4, final > 0 ? 'escudo partido!' : 'bloqueado!', '#d0b080', m.layer);
+      this.sfx('clink', m.x, m.y);
+      this.burst(m.x + Math.cos(m.guardAng!) * 0.4, m.y + Math.sin(m.guardAng!) * 0.4, '#c09060', 4, 2, m.layer);
+      if (final <= 0) return;
     }
     if (!opts.dot && this.knightBlocks(m, kbx, kby)) {
       final = 0;
@@ -1354,13 +1567,11 @@ export class Game {
         this.sfx(opts.crit ? 'crit' : 'hit', m.x, m.y);
       }
     } else if (!opts.dot && !m.boss?.shield) this.floatText(m.x, m.y - 0.7, 'empurrão', '#f0e8d8', m.layer);
-    if (ess?.effect === 'petrify' && !opts.dot && !m.def.boss && this.rng.chance(0.2 * potency)) {
-      this.addStatus(m, 'root', 1.5);
-      m.state = 'recover';
-      m.stateT = 1.5;
-      this.floatText(m.x, m.y - 1.1, 'petrificado!', '#c8c0a0', m.layer);
+    if (ess?.effect === 'mist' && !opts.dot && this.elapsed >= this.mistReadyAt) {
+      // Sopro da Cocatriz: névoa que deixa os inimigos lentos
+      this.mistReadyAt = this.elapsed + 12 / potency;
+      this.spawnCloud(m.x, m.y, m.layer, 2, 'player');
     }
-    if (ess?.effect === 'bleed' && !opts.dot) this.addStatus(m, 'bleed', (m.def.id === 'lobo' ? 2 : 4) * potency);
     if (ess?.effect === 'burn' && !opts.dot && m.def.id !== 'salamandra') this.addStatus(m, 'burn', 3 * potency);
     if (opts.slow && !m.def.boss) this.addStatus(m, 'slow', 2);
     if (!opts.dot && ess?.effect === 'dragon') {
@@ -1373,12 +1584,25 @@ export class Game {
       this.floatText(m.x, m.y - 1.1, 'preso!', '#d0c0ff', m.layer);
     }
     if (m.def.ai === 'passive' && !opts.dot) m.fear = 3;
+    if (m.def.id === 'cocatriz' && !opts.dot && final > 0) this.cocatrizAlarm(m);
     if (m.state === 'windup' && final >= m.maxHp * 0.25 && m.def.ai !== 'armored' && m.def.ai !== 'slam') m.state = 'recover';
     if (m.hp <= 0) this.killMob(m);
   }
 
+  /** escudo frontal do hobgoblin: bloqueia golpes num cone de ~120° à frente, exceto na janela após o golpe */
+  hobBlocks(m: Mob, kbx: number, kby: number): boolean {
+    if (m.def.id !== 'hobgoblin' || m.guardAng === undefined) return false;
+    if (m.state === 'recover' || m.statuses.some((s) => s.id === 'root')) return false;
+    const len = Math.hypot(kbx, kby);
+    if (len < 0.001) return false;
+    // kb aponta do atacante para o alvo; vindo de frente, é oposto à direção do escudo
+    const dot = (kbx / len) * Math.cos(m.guardAng) + (kby / len) * Math.sin(m.guardAng);
+    return dot < -0.5;
+  }
+
   private killMob(m: Mob) {
     this.mobs = this.mobs.filter((x) => x !== m);
+    if (m.campKey) this.campGuardDown(m);
     this.burst(m.x, m.y, '#e0e0e0', 14, 3.5, m.layer);
     const b = this.bestiary[m.def.id];
     b.kills++;
@@ -1386,7 +1610,7 @@ export class Game {
     this.dropLoot(m.def.drops, m.x, m.y, m.layer);
     if (m.def.boss) this.onBossDefeated(m);
     if (m.focusKey) this.onFocusDestroyed(m);
-    if (m.def.essence && this.rng.chance(m.def.essence.chance)) {
+    if (m.def.essence && !m.def.essenceOnBirth && this.rng.chance(m.def.essence.chance)) {
       this.spawnDrop(m.x, m.y, m.layer, { id: essenceItemId(m.def.essence.id), count: 1 });
       this.toast(`${m.def.name} deixou uma essência!`, ESSENCES[m.def.essence.id].color);
       this.sfx('essence');
@@ -1487,6 +1711,7 @@ export class Game {
   private respawn() {
     const p = this.player;
     p.dead = false;
+    p.maxHp = this.maxHpFor();
     p.hp = p.maxHp;
     p.layer = SURFACE;
     p.x = SPAWN.x;
@@ -1575,7 +1800,7 @@ export class Game {
         }
       }
     }
-    this.drops = this.drops.filter((d) => d.stack.count > 0 && d.age < 600);
+    this.drops = this.drops.filter((d) => d.stack.count > 0 && (d.age < 600 || !!d.stack.gear || item(d.stack.id).kind === 'essence' || !!this.beltDir(d)));
   }
 
   private updateFx(dt: number) {
@@ -1612,6 +1837,7 @@ export class Game {
           if (TOWER_IDS.has(this.world.obj(SURFACE, x, y))) found.push(this.towers.find((t) => t.x === x && t.y === y) ?? { x, y, cd: 0, id: this.world.obj(SURFACE, x, y) });
       this.towers = found;
     }
+    if (this.towerTimer >= 2.9) for (const t of this.towers) this.restockTower(t);
     if (!this.forge.active || this.forge.weakened) return;
     for (const t of this.towers) {
       t.cd -= dt;
@@ -1654,12 +1880,31 @@ export class Game {
       }
       return;
     }
+    if (!d.enabled) return;
     if (this.time.day >= d.nextDay && h >= 17 && h < 20 && !d.warned) {
       d.warned = true;
-      this.toast('⚠ Criaturas sentem a energia do Nexus. Uma horda chegará ao anoitecer!', '#ff9060');
+      this.toast('⚠ Criaturas sentem a energia do Nexus. Uma horda chegará às 20h — prepare as torres (ou inicie agora).', '#ff9060');
       this.sfx('horn');
     }
     if (d.warned && h >= 20) this.startInvasion();
+  }
+
+  /** liga/desliga as invasões noturnas (a defesa é opcional) */
+  setInvasions(on: boolean) {
+    const d = this.defense;
+    d.enabled = on;
+    if (!on && !d.active) d.warned = false;
+    if (on) d.nextDay = Math.max(d.nextDay, this.time.day);
+    this.toast(on ? 'Invasões ativadas: hordas virão a cada poucas noites.' : 'Invasões desativadas.', on ? '#ffb060' : '#c0c0c0');
+    this.changed();
+  }
+
+  canStartInvasion(): string | null {
+    if (!this.forge.active) return 'A Forja precisa estar ativa.';
+    if (this.forge.weakened) return 'O Nexus está enfraquecido.';
+    if (this.defense.active) return 'Já há uma invasão em curso.';
+    if (this.guardian()) return 'Há um chefe desperto.';
+    return null;
   }
 
   startInvasion() {
@@ -1676,8 +1921,9 @@ export class Game {
       const x = n.x + Math.cos(a) * r;
       const y = n.y + Math.sin(a) * r;
       if (overlapsSolid(x, y, 0.35, this.mobSolid(SURFACE))) continue;
-      const def = spawned % 4 === 3 ? CREATURES.arqueiro_goblin : CREATURES.goblin;
-      const m = this.spawnMob(def, x, y, SURFACE);
+      // hobgoblins entram a partir da 2ª horda; arqueiros a cada quatro
+      const def = d.wave >= 1 && spawned % 5 === 4 ? CREATURES.hobgoblin : spawned % 4 === 3 ? CREATURES.arqueiro_goblin : CREATURES.goblin;
+      const m = this.spawnMob(def, x, y, SURFACE, Math.min(3, Math.floor(d.wave / 3)));
       m.invasion = true;
       spawned++;
     }
@@ -1687,11 +1933,11 @@ export class Game {
   }
 
   // ---------- Spawning ----------
-  spawnMob(def: CreatureDef, x: number, y: number, layer: number): Mob {
+  spawnMob(def: CreatureDef, x: number, y: number, layer: number, rank = 0): Mob {
     const weapon = def.weapons ? this.rng.weighted(def.weapons.map((w) => [{ category: w.category, material: w.material }, w.weight] as const)) : null;
     const hpMul = def.boss ? 1 : layer === CAVE ? 1 + this.world.gen.depthAt(x, y) : layer === DEEP ? 1.5 + this.world.gen.depthAt(x, y) : layer === ABYSS ? 2.2 + this.world.gen.depthAt(x, y) : 1;
     const m: Mob = {
-      uid: this.nextMobUid++, def, x, y, r: def.radius, layer, hp: Math.round(def.hp * hpMul), maxHp: Math.round(def.hp * hpMul), kbx: 0, kby: 0,
+      uid: this.nextMobUid++, def, x, y, r: def.radius, layer, hp: Math.round(def.hp * hpMul * (1 + 0.28 * rank)), maxHp: Math.round(def.hp * hpMul * (1 + 0.28 * rank)), kbx: 0, kby: 0, rank,
       state: 'idle', stateT: this.rng.float(), dirX: 0, dirY: 0, attackCd: 1, statuses: [], flash: 0, weapon, invasion: false,
       angleOffset: this.rng.float() * Math.PI * 2, facing: 1, animT: this.rng.float() * 5, hitDuringLunge: false, steerT: 0, steerAngle: 0, fear: 0,
     };
@@ -1703,7 +1949,7 @@ export class Game {
     this.spawnTimer -= dt;
     const p = this.player;
     // despawn distante
-    this.mobs = this.mobs.filter((m) => this.persistent(m) || (m.layer === p.layer && Math.hypot(m.x - p.x, m.y - p.y) < 48));
+    this.mobs = this.mobs.filter((m) => this.persistent(m) || (m.layer === p.layer && Math.hypot(m.x - p.x, m.y - p.y) < (m.campKey ? 34 : 48)));
     if (this.spawnTimer > 0 || p.dead) return;
     this.spawnTimer = 1.2;
     const L = p.layer;
@@ -1873,7 +2119,8 @@ export class Game {
     const m = this.nearestTameable(s);
     if (!m) return null;
     if (!m.tamed) return `[Clique] Domesticar ${m.def.name} com ${item(s.id).name}`;
-    if (m.tamed.grow > 0) return `Filhote de ${m.def.name} crescendo...`;
+    if (m.tamed.grow > 0) return `Filhote de ${m.def.name} crescendo (${Math.ceil(m.tamed.grow)}s)`;
+    if (m.tamed.love > 0 && m.tamed.fed <= 30) return `[Clique] Alimentar ${m.def.name} · nova cria em ${Math.ceil(m.tamed.love)}s`;
     return m.tamed.fed > 30 ? `${m.def.name} está satisfeita` : `[Clique] Alimentar ${m.def.name}`;
   }
 
@@ -1891,6 +2138,7 @@ export class Game {
       this.hearts(m);
       this.sfx('harvest');
       this.toast(`${m.def.name} domesticada! Ela ficará por perto e produzirá recursos quando alimentada.`, '#ffb0d0');
+      if (!this.objectives.has('domesticar')) this.toast('Dica: segure o alimento na mão para conduzir animais. Cercas e portas formam um curral; dois adultos alimentados juntos geram filhotes — e às vezes uma essência.', '#ffd8e8');
       this.complete('domesticar');
       this.changed();
       return true;
@@ -1915,16 +2163,25 @@ export class Game {
     this.sfx('eat', m.x, m.y);
     if (t.love > 0 || t.grow > 0) return;
     const partner = this.mobs.find((o) => o !== m && o.def === m.def && o.tamed && o.tamed.fed > 0 && o.tamed.love <= 0 && o.tamed.grow <= 0 && o.layer === m.layer && Math.hypot(o.x - m.x, o.y - m.y) < 4);
-    if (!partner) return;
-    t.love = 240;
-    partner.tamed!.love = 240;
+    if (!partner) {
+      if (!this.mobs.some((o) => o !== m && o.def === m.def && o.tamed && o.tamed.grow <= 0 && o.layer === m.layer && Math.hypot(o.x - m.x, o.y - m.y) < 8))
+        return;
+      this.floatText(m.x, m.y - 1.2, 'precisa de um par alimentado por perto', '#ffc0d8', m.layer);
+      return;
+    }
+    if (this.mobs.filter((o) => o.tamed && o.layer === m.layer).length >= 32) {
+      this.warn('Rebanho cheio (32 animais)');
+      return;
+    }
+    t.love = 300;
+    partner.tamed!.love = 300;
     const baby = this.spawnMob(m.def, (m.x + partner.x) / 2, (m.y + partner.y) / 2, m.layer);
-    baby.tamed = { homeX: baby.x, homeY: baby.y, fed: DAY_LENGTH / 2, prod: 90, love: 300, grow: 150 };
+    baby.tamed = { homeX: baby.x, homeY: baby.y, fed: DAY_LENGTH / 2, prod: 90, love: 300, grow: 300 };
     this.hearts(baby);
     this.toast(`Nasceu um filhote de ${m.def.name}!`, '#ffb0d0');
     this.complete('cria');
-    // GDD §11.1: criaturas de criação podem fornecer essências durante a reprodução
-    if (m.def.essence && this.rng.chance(0.35)) {
+    // As essências de animais de criação só nascem com os filhotes (Ovelhaca 35%, Cocatriz 25%)
+    if (m.def.essence && this.rng.chance(m.def.essence.chance)) {
       this.spawnDrop(baby.x, baby.y, baby.layer, { id: essenceItemId(m.def.essence.id), count: 1 });
       this.bestiary[m.def.id].essence = true;
       this.toast(`A reprodução gerou uma ${ESSENCES[m.def.essence.id].name}!`, ESSENCES[m.def.essence.id].color);
@@ -2116,6 +2373,42 @@ export class Game {
           }
           this.burst(mc.x + src[0] + 0.5, mc.y + src[1] + 0.5, objDef(srcObj).color, 5, 2, SURFACE);
           mc.status = 'on';
+          break;
+        }
+        case O.DART_WORKSHOP: {
+          // Oficina de Munição: transforma madeira/pedra de um baú vizinho em flechas
+          mc.cd = 5;
+          mc.status = 'idle';
+          const chest = this.adjacentChest(mc.x, mc.y);
+          if (!chest) break;
+          const ci = this.chestInv(chest);
+          let made = 0;
+          const feather = ci.count('pena_cocatriz') > 0;
+          if (ci.count('madeira') >= 1 && ci.count('pedra') >= 1) {
+            ci.remove('madeira', 1);
+            ci.remove('pedra', 1);
+            made = 4;
+          } else if (ci.count('pedra') >= 2) {
+            // dardos de pedra: só a ponta e um cabo de fibra prensada — pior rendimento, mas 100% automatizável com o Extrator
+            ci.remove('pedra', 2);
+            made = 3;
+          }
+          if (!made) break;
+          if (feather) {
+            ci.remove('pena_cocatriz', 1);
+            made += 3;
+          }
+          const out = { id: 'flecha', count: made };
+          const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          // entrega direta a uma torre vizinha, a uma esteira ou de volta ao baú
+          const tower = dirs.find(([dx, dy]) => [O.ARROW_TOWER, O.ICE_TOWER, O.FIRE_TOWER].includes(this.world.obj(SURFACE, mc.x + dx, mc.y + dy) as 24));
+          const tkey = tower ? `${mc.x + tower[0]},${mc.y + tower[1]}` : '';
+          const belt = dirs.find(([dx, dy]) => CONV_DIR[this.world.obj(SURFACE, mc.x + dx, mc.y + dy)]);
+          if (tower && (this.towerAmmo.get(tkey) ?? 0) < Game.TOWER_CAP) this.towerAmmo.set(tkey, (this.towerAmmo.get(tkey) ?? 0) + made);
+          else if (belt) this.drops.push({ x: mc.x + belt[0] + 0.5, y: mc.y + belt[1] + 0.5, layer: SURFACE, stack: out, age: 0.3, z: 0, vz: 0 });
+          else if (ci.add(out) > 0) break;
+          mc.status = 'on';
+          this.burst(mc.x + 0.5, mc.y + 0.3, '#d8c8a0', 5, 1.5, SURFACE);
           break;
         }
         case O.AUTO_SMELTER: {
@@ -2752,6 +3045,66 @@ export class Game {
     if (hit.size > (exclude !== null ? 1 : 0)) this.sfx('crit', x, y);
   }
 
+  /** Munição aceita por cada torre: [item, disparos por unidade], em ordem de preferência. */
+  towerAmmoTypes(id: number): [string, number][] {
+    if (id === O.STORM_TOWER) return [['po_arcano', 4], ['cristal_magico', 12]];
+    if (id === O.FIRE_TOWER) return [['carvao', 3], ['flecha', 1]];
+    return [['flecha', 1]];
+  }
+
+  static readonly TOWER_CAP = 60;
+
+  /** Carrega a torre a partir de um baú vizinho (ou da rede do Armazém Rúnico). */
+  private restockTower(t: { x: number; y: number; id: number }) {
+    const key = `${t.x},${t.y}`;
+    let ammo = this.towerAmmo.get(key) ?? 0;
+    if (ammo >= Game.TOWER_CAP - 10) return;
+    const sources: (ItemStack | null)[][] = [];
+    const adj = this.adjacentChest(t.x, t.y);
+    if (adj) sources.push(adj);
+    if (this.storageActive()) sources.push(...this.networkChests());
+    for (const [id, per] of this.towerAmmoTypes(t.id)) {
+      for (const src of sources) {
+        const inv = this.chestInv(src);
+        const want = Math.ceil((Game.TOWER_CAP - ammo) / per);
+        const take = Math.min(want, inv.count(id));
+        if (take <= 0) continue;
+        inv.remove(id, take);
+        ammo += take * per;
+        if (ammo >= Game.TOWER_CAP - per) break;
+      }
+    }
+    this.towerAmmo.set(key, Math.min(Game.TOWER_CAP + 12, ammo));
+  }
+
+  /** Abastecer manualmente com o que estiver no inventário. */
+  private feedTower(x: number, y: number, id: number) {
+    const key = `${x},${y}`;
+    let ammo = this.towerAmmo.get(key) ?? 0;
+    let used = '';
+    for (const [it, per] of this.towerAmmoTypes(id)) {
+      const take = Math.min(Math.ceil((Game.TOWER_CAP - ammo) / per), this.inventory.count(it));
+      if (take <= 0) continue;
+      this.inventory.remove(it, take);
+      ammo += take * per;
+      used = `${take} ${item(it).name.toLowerCase()}`;
+      if (ammo >= Game.TOWER_CAP) break;
+    }
+    if (!used) {
+      const names = this.towerAmmoTypes(id).map(([it]) => item(it).name.toLowerCase()).join(' ou ');
+      this.toast(ammo >= Game.TOWER_CAP ? 'A torre já está cheia.' : `Sem munição no inventário (${names}).`, '#ffb060');
+      return;
+    }
+    this.towerAmmo.set(key, ammo);
+    this.sfx('clink', x + 0.5, y + 0.5);
+    this.toast(`Torre abastecida com ${used} (${ammo} disparos).`, '#d0e0a0');
+    this.changed();
+  }
+
+  towerAmmoAt(x: number, y: number): number {
+    return this.towerAmmo.get(`${x},${y}`) ?? 0;
+  }
+
   /** Torres de todos os tipos ao alcance de um inimigo. */
   private fireTower(t: { x: number; y: number; cd: number; id: number }) {
     const range = t.id === O.STORM_TOWER ? 8 : 7.5;
@@ -2766,6 +3119,14 @@ export class Game {
       }
     }
     if (!best) return;
+    const key = `${t.x},${t.y}`;
+    const ammo = this.towerAmmo.get(key) ?? 0;
+    if (ammo <= 0) {
+      t.cd = 2.5;
+      this.floatText(t.x + 0.5, t.y - 1, 'sem munição', '#ff9060', SURFACE);
+      return;
+    }
+    this.towerAmmo.set(key, ammo - 1);
     const a = Math.atan2(best.y - t.y - 0.5, best.x - t.x - 0.5);
     const base = { x: t.x + 0.5 + Math.cos(a) * 0.85, y: t.y + 0.5 + Math.sin(a) * 0.85, layer: SURFACE, kb: 3, crit: false, from: 'tower' as const, life: 1, web: false };
     if (t.id === O.STORM_TOWER) {
@@ -2867,7 +3228,7 @@ export class Game {
       m.stateT = 9;
       const minions = this.mobs.filter((x) => x.def.family === 'Corrompidos' && !x.focusKey && Math.hypot(x.x - m.x, x.y - m.y) < 14).length;
       if (minions >= 5) continue;
-      const def = this.rng.chance(0.5) ? CREATURES.lobo_corrompido : CREATURES.espectro;
+      const def = this.rng.chance(0.5) ? CREATURES.javaporco_corrompido : CREATURES.espectro;
       const a = this.rng.float() * Math.PI * 2;
       const sx = m.x + Math.cos(a) * 1.8;
       const sy = m.y + Math.sin(a) * 1.8;
@@ -3025,9 +3386,9 @@ export class Game {
 
   // --- Provações dos Altares Ancestrais ---
   private altarInfo(layer: number, x: number, y: number) {
-    if (layer === SURFACE && x === ALTAR_CRYSTAL.x && y === ALTAR_CRYSTAL.y) return { key: 'altar_cristal', artifact: 'artefato_cristal', essence: 'fenix', pool: ['golem', 'lobo', 'arqueiro_goblin'] };
+    if (layer === SURFACE && x === ALTAR_CRYSTAL.x && y === ALTAR_CRYSTAL.y) return { key: 'altar_cristal', artifact: 'artefato_cristal', essence: 'fenix', pool: ['golem', 'javaporco', 'arqueiro_goblin'] };
     if (layer === ABYSS && x === ALTAR_ABYSS.x && y === ALTAR_ABYSS.y) return { key: 'altar_abismo', artifact: 'artefato_abismo', essence: 'dragao', pool: ['salamandra', 'esqueleto', 'golem'] };
-    if (layer === SURFACE && x === ALTAR_CORRUPT.x && y === ALTAR_CORRUPT.y) return { key: 'altar_corrupcao', artifact: 'artefato_corrupcao', essence: 'vazio', pool: ['lobo_corrompido', 'espectro', 'esqueleto'] };
+    if (layer === SURFACE && x === ALTAR_CORRUPT.x && y === ALTAR_CORRUPT.y) return { key: 'altar_corrupcao', artifact: 'artefato_corrupcao', essence: 'vazio', pool: ['javaporco_corrompido', 'espectro', 'esqueleto'] };
     return null;
   }
 
@@ -3261,9 +3622,9 @@ export class Game {
         break;
       }
       case 'summon': {
-        const near = this.mobs.filter((x) => (x.def.id === 'lobo_corrompido' || x.def.id === 'espectro') && Math.hypot(x.x - m.x, x.y - m.y) < 16).length;
+        const near = this.mobs.filter((x) => (x.def.id === 'javaporco_corrompido' || x.def.id === 'espectro') && Math.hypot(x.x - m.x, x.y - m.y) < 16).length;
         for (let i = 0; i < Math.min(2, 4 - near); i++) {
-          const def = this.rng.chance(0.5) ? CREATURES.lobo_corrompido : CREATURES.espectro;
+          const def = this.rng.chance(0.5) ? CREATURES.javaporco_corrompido : CREATURES.espectro;
           const a = this.rng.float() * Math.PI * 2;
           this.spawnMob(def, m.x + Math.cos(a) * 2, m.y + Math.sin(a) * 2, m.layer);
         }
@@ -3334,15 +3695,92 @@ export class Game {
     return true;
   }
 
+  // ---------- Acampamentos goblins ----------
+  /** acampamentos já limpos (chave "x,y" do centro) */
+  campsCleared = new Set<string>();
+  /** guardas vivos por acampamento */
+  private campGuards = new Map<string, Set<number>>();
+  private campTimer = 0;
+
+  campRank(cx: number, cy: number): number {
+    const d = Math.hypot(cx - SPAWN.x, cy - SPAWN.y);
+    return Math.min(3, Math.floor(d / 140) + Math.max(0, this.act - 2));
+  }
+
+  private updateCamps(dt: number) {
+    this.campTimer -= dt;
+    if (this.campTimer > 0) return;
+    this.campTimer = 1;
+    const p = this.player;
+    // guardas que saíram da simulação (despawn por distância) voltam quando o jogador retornar
+    for (const [key, set] of this.campGuards) {
+      for (const uid of set) if (!this.mobs.some((m) => m.uid === uid)) set.delete(uid);
+      if (!set.size) this.campGuards.delete(key);
+    }
+    if (p.layer !== SURFACE || p.dead) return;
+    const camp = this.world.gen.campAt(Math.floor(p.x), Math.floor(p.y), 15);
+    if (!camp) return;
+    const key = `${camp.x},${camp.y}`;
+    if (this.campsCleared.has(key) || this.campGuards.has(key)) return;
+    if (Math.hypot(camp.x + 0.5 - p.x, camp.y + 0.5 - p.y) > 20) return;
+    const rank = this.campRank(camp.x, camp.y);
+    const roster: string[] =
+      camp.size === 0 ? ['goblin', 'arqueiro_goblin', 'hobgoblin'] : camp.size === 1 ? ['goblin', 'goblin', 'arqueiro_goblin', 'hobgoblin'] : ['goblin', 'goblin', 'arqueiro_goblin', 'arqueiro_goblin', 'hobgoblin'];
+    const set = new Set<number>();
+    const spots = [[-2, 0], [2, 0], [0, 2], [-2, -2], [2, -2], [0, -3]];
+    roster.forEach((id, i) => {
+      const [ox, oy] = spots[i % spots.length];
+      const x = camp.x + 0.5 + ox;
+      const y = camp.y + 0.5 + oy;
+      if (overlapsSolid(x, y, 0.4, this.mobSolid(SURFACE))) return;
+      const m = this.spawnMob(CREATURES[id], x, y, SURFACE, rank);
+      m.campKey = key;
+      m.campHome = { x, y };
+      set.add(m.uid);
+    });
+    if (set.size) this.campGuards.set(key, set);
+  }
+
+  private campGuardDown(m: Mob) {
+    const key = m.campKey!;
+    const set = this.campGuards.get(key);
+    if (!set) return;
+    set.delete(m.uid);
+    if (set.size === 0) {
+      this.campGuards.delete(key);
+      this.campsCleared.add(key);
+      this.toast('Acampamento goblin limpo! O baú de saque está livre.', '#ffd080');
+      this.complete('invasao');
+      this.sfx('victory');
+      this.changed();
+    }
+  }
+
+  private campOfChest(x: number, y: number): string | null {
+    const c = this.world.gen.campAt(x, y);
+    return c ? `${c.x},${c.y}` : null;
+  }
+
+  // ---------- Persistência das fases novas ----------
+  saveExtra(): Record<string, unknown> {
+    return { camps: [...this.campsCleared], towerAmmo: [...this.towerAmmo] };
+  }
+  loadExtra(x: Record<string, unknown>) {
+    this.campsCleared = new Set(Array.isArray(x.camps) ? (x.camps as string[]) : []);
+    this.campGuards.clear();
+    this.towerAmmo = new Map(Array.isArray(x.towerAmmo) ? (x.towerAmmo as [string, number][]) : []);
+  }
+
   // ---------- Armaduras e acessórios ----------
   private equipCache: { key: string; v: ReturnType<Game['computeEquip']> } | null = null;
 
   private computeEquip() {
-    const out = { def: 0, speed: 0, regen: 0, light: 0, magnet: 1, dmg: 0, crit: 0, rollCd: 0, immune: new Set<StatusId>() };
+    const out = { def: 0, speed: 0, regen: 0, light: 0, magnet: 1, dmg: 0, crit: 0, rollCd: 0, maxHp: 0, immune: new Set<StatusId>() };
     for (const s of this.equipment) {
       const e = s ? item(s.id).equip : undefined;
       if (!e) continue;
       out.def += e.def ?? 0;
+      if (e.slot === 'armor') out.maxHp += (e.def ?? 0) * 2;
       out.speed += e.speed ?? 0;
       out.regen += e.regen ?? 0;
       out.light += e.light ?? 0;
@@ -3564,7 +4002,7 @@ export class Game {
     this.complete('forja');
     this.sfx('nexus');
     this.toast('O Nexus desperta! Reparo, essências, reciclagem e a bigorna estão disponíveis.', '#80f0ff');
-    this.toast('A energia do Nexus atrairá criaturas. Prepare defesas.', '#ffb080');
+    this.toast('Acampamentos goblins guardam saque pelo mundo. Invasões à Forja são opcionais — ative no painel da Forja.', '#ffb080');
     this.changed();
     return true;
   }

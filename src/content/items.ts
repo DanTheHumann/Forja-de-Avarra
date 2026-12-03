@@ -134,7 +134,7 @@ add({ id: 'lingote_cobre', name: 'Lingote de Cobre', kind: 'resource', desc: 'Me
 add({ id: 'lingote_ferro', name: 'Lingote de Ferro', kind: 'resource', desc: 'Metal confiável e versátil.', icon: 'ingot', color: '#c8ccd4' });
 add({ id: 'fibra', name: 'Fibra', kind: 'resource', desc: 'Usada em cordas e cordas de arco.', icon: 'fiber', color: '#d8d0a0' });
 add({ id: 'fio_seda', name: 'Fio de Seda', kind: 'resource', desc: 'Seda resistente de aranhas.', icon: 'fiber', color: '#e8e8f8' });
-add({ id: 'couro', name: 'Couro', kind: 'resource', desc: 'Couro de lobo.', icon: 'hide', color: '#8a5a3a' });
+add({ id: 'couro', name: 'Couro', kind: 'resource', desc: 'Couro animal (Javaporcos e outras bestas).', icon: 'hide', color: '#8a5a3a' });
 add({ id: 'la', name: 'Lã de Ovelhaca', kind: 'resource', desc: 'Lã macia com manchas escuras.', icon: 'fiber', color: '#f4f0e8' });
 add({ id: 'carne_crua', name: 'Carne Crua', kind: 'resource', desc: 'Asse na fornalha.', icon: 'meat', color: '#c85050' });
 add({ id: 'trigo', name: 'Trigo', kind: 'resource', desc: 'Grão para pães.', icon: 'wheat', color: '#e0c050' });
@@ -145,6 +145,9 @@ add({ id: 'flecha', name: 'Flecha', kind: 'ammo', stack: 250, desc: 'Munição p
 // Pecuária e máquinas (Ato II)
 add({ id: 'leite', name: 'Leite de Ovelhaca', kind: 'food', desc: 'Restaura 15 de vida e concede Regeneração por 20s.', icon: 'milk', color: '#f4f0e8',
   food: { heal: 15, buff: { id: 'regen', duration: 20 } } });
+add({ id: 'presa_javaporco', name: 'Presa de Javaporco', kind: 'resource', desc: 'Marfim curvo e resistente. Rara (9%).', icon: 'fang', color: '#f0e4c8' });
+add({ id: 'pena_cocatriz', name: 'Pena de Cocatriz', kind: 'resource', desc: 'Pena castanha de muda. Empluma flechas.', icon: 'feather', color: '#b07a48' });
+add({ id: 'glandula_cocatriz', name: 'Glândula de Névoa', kind: 'resource', desc: 'Órgão que produz a névoa da Cocatriz. Raríssima (4,5%).', icon: 'gem', color: '#a8c8a0' });
 add({ id: 'ovo', name: 'Ovo de Cocatriz', kind: 'resource', desc: 'Cozinhe na fornalha.', icon: 'egg', color: '#e8d8b0' });
 add({ id: 'ovo_cozido', name: 'Ovo Cozido', kind: 'food', desc: 'Restaura 22 de vida.', icon: 'egg', color: '#f8f0c0', food: { heal: 22 } });
 add({ id: 'engrenagem', name: 'Engrenagem Rúnica', kind: 'resource', desc: 'Componente mágico das máquinas.', icon: 'gear', color: '#d0a050' });
@@ -155,15 +158,16 @@ add({ id: 'osso', name: 'Osso', kind: 'resource', desc: 'Moa em farinha de osso.
 add({ id: 'farinha_osso', name: 'Farinha de Osso', kind: 'special', desc: 'Use numa plantação para avançar um estágio de crescimento.', icon: 'dust', color: '#f0ece0' });
 add({ id: 'seda_real', name: 'Seda Real', kind: 'resource', desc: 'Fio iridescente da Matriarca das Teias.', icon: 'fiber', color: '#e0c0ff' });
 add({ id: 'nucleo_tita', name: 'Núcleo do Titã', kind: 'special', stack: 1, desc: 'Coração mineral do Titã. Permite à Forja manipular materiais mágicos avançados.', icon: 'gem', color: '#ffb040' });
+add({ id: 'oficina_municao', name: 'Oficina de Munição', kind: 'placeable', desc: 'Pega madeira + pedra (ou só pedra) de um baú vizinho e fabrica flechas; penas de cocatriz rendem mais. Entrega numa torre vizinha, numa esteira ou no próprio baú. Requer o Nexus.', icon: 'tile', color: '#a88a62', place: O.DART_WORKSHOP });
 add({ id: 'extrator', name: 'Extrator', kind: 'placeable', desc: 'Junto a uma rocha ou rocha com cobre, extrai recursos sem quebrá-la e os entrega a um transportador ou baú vizinho. Requer o Nexus.', icon: 'tile', color: '#9a7a5a', place: O.EXTRACTOR });
 add({ id: 'transportador', name: 'Transportador', kind: 'placeable', desc: 'Esteira que move itens na direção da mira ao posicionar. Clique numa esteira com outra na mão para girá-la. Entrega itens em baús.', icon: 'tile', color: '#8a8070', place: O.CONV_E });
 add({ id: 'cristal_magico', name: 'Cristal Mágico', kind: 'resource', desc: 'Energia cristalizada da Floresta de Cristal. Base de torres elementais e equipamentos especiais.', icon: 'gem', color: '#a0f0ff' });
 add({ id: 'minerio_mithril', name: 'Minério de Mithril', kind: 'resource', desc: 'O metal mais leve e resistente de Avarra. Exige picareta de prata.', icon: 'ore', color: '#7af0d0' });
 add({ id: 'lingote_mithril', name: 'Lingote de Mithril', kind: 'resource', desc: 'Mithril refinado.', icon: 'ingot', color: '#7af0d0' });
 add({ id: 'fragmento_corrompido', name: 'Fragmento Corrompido', kind: 'resource', desc: 'Resto de energia instável. Poderoso — e perigoso — nas mãos de um ferreiro.', icon: 'dust', color: '#b040d0' });
-add({ id: 'torre_fogo', name: 'Torre de Fogo', kind: 'placeable', desc: 'Lança bolas de fogo que incendeiam. Funciona na influência do Nexus.', icon: 'tile', color: '#e05020', place: O.FIRE_TOWER });
-add({ id: 'torre_gelo', name: 'Torre de Gelo', kind: 'placeable', desc: 'Dispara estilhaços de gelo que deixam inimigos lentos. Funciona na influência do Nexus.', icon: 'tile', color: '#80c8ff', place: O.ICE_TOWER });
-add({ id: 'torre_raio', name: 'Torre de Raios', kind: 'placeable', desc: 'Descarga elétrica que salta entre até 3 inimigos. Funciona na influência do Nexus.', icon: 'tile', color: '#f0e060', place: O.STORM_TOWER });
+add({ id: 'torre_fogo', name: 'Torre de Fogo', kind: 'placeable', desc: 'Lança bolas de fogo que incendeiam. Gasta carvão (1 = 3 disparos) ou flechas. Funciona na influência do Nexus.', icon: 'tile', color: '#e05020', place: O.FIRE_TOWER });
+add({ id: 'torre_gelo', name: 'Torre de Gelo', kind: 'placeable', desc: 'Dispara estilhaços de gelo que deixam inimigos lentos. Gasta flechas. Funciona na influência do Nexus.', icon: 'tile', color: '#80c8ff', place: O.ICE_TOWER });
+add({ id: 'torre_raio', name: 'Torre de Raios', kind: 'placeable', desc: 'Descarga elétrica que salta entre até 3 inimigos. Gasta pó arcano (1 = 4 disparos) ou cristal mágico (1 = 12). Funciona na influência do Nexus.', icon: 'tile', color: '#f0e060', place: O.STORM_TOWER });
 add({ id: 'armazem', name: 'Armazém Rúnico', kind: 'placeable', desc: 'Conecta os baús na influência do Nexus: ao fabricar perto da Forja, os ingredientes saem também desses baús.', icon: 'tile', color: '#8a6ab0', place: O.STORAGE });
 add({ id: 'colheitadeira', name: 'Colheitadeira', kind: 'placeable', desc: 'Colhe plantações maduras num raio de 2, replanta e entrega a colheita (esteira, baú ou chão). Requer o Nexus.', icon: 'tile', color: '#b0a040', place: O.HARVESTER });
 add({ id: 'lamina_cristalina', name: 'Lâmina Cristalina', kind: 'gear', stack: 1, icon: 'sword', color: '#a0f0ff', special: 'shard', gear: { category: 'sword', material: 'mithril' },
@@ -213,7 +217,7 @@ add({ id: 'cerca', name: 'Cerca', kind: 'placeable', desc: 'Delimita áreas e co
 add({ id: 'barricada', name: 'Barricada', kind: 'placeable', desc: 'Defesa robusta contra invasores.', icon: 'tile', color: '#7a5a2a', place: O.BARRICADE });
 add({ id: 'piso_madeira', name: 'Piso de Madeira', kind: 'placeable', desc: 'Piso decorativo.', icon: 'tile', color: '#a87844', placeGround: G.WOOD_FLOOR });
 add({ id: 'piso_pedra', name: 'Piso de Pedra', kind: 'placeable', desc: 'Piso decorativo.', icon: 'tile', color: '#8a8a90', placeGround: G.STONE_FLOOR });
-add({ id: 'torre_flechas', name: 'Torre de Flechas', kind: 'placeable', desc: 'Dispara contra inimigos próximos. Funciona apenas dentro da influência do Nexus.', icon: 'tile', color: '#8a7050', place: O.ARROW_TOWER });
+add({ id: 'torre_flechas', name: 'Torre de Flechas', kind: 'placeable', desc: 'Dispara flechas contra inimigos próximos dentro da influência do Nexus. Gasta 1 flecha por disparo: abasteça com [E], com um baú vizinho, com a Oficina de Munição ou pelo Armazém Rúnico.', icon: 'tile', color: '#8a7050', place: O.ARROW_TOWER });
 
 // Armaduras (um espaço)
 add({ id: 'armadura_couro', name: 'Armadura de Couro', kind: 'armor', stack: 1, icon: 'armor', color: '#9a6a40',
@@ -240,6 +244,10 @@ add({ id: 'anel_safira', name: 'Anel de Safira', kind: 'accessory', stack: 1, ic
 add({ id: 'amuleto_ancestral', name: 'Amuleto Ancestral', kind: 'accessory', stack: 1, icon: 'amulet', color: '#60e0d0',
   desc: 'Rolamento recarrega 40% mais rápido e imunidade a queimadura.', equip: { slot: 'accessory', rollCd: 0.4, immune: ['burn'] } });
 // Acessórios (dois espaços)
+add({ id: 'colar_presas', name: 'Colar de Presas', kind: 'accessory', stack: 1, icon: 'amulet', color: '#f0e4c8',
+  desc: '+8% de dano. Feito com presas de Javaporco Azul.', equip: { slot: 'accessory', dmg: 0.08 } });
+add({ id: 'amuleto_nevoa', name: 'Amuleto da Névoa', kind: 'accessory', stack: 1, icon: 'amulet', color: '#a8c8a0',
+  desc: 'Imunidade a lentidão (névoas, teias leves e gelo).', equip: { slot: 'accessory', immune: ['slow'] } });
 add({ id: 'botas_ligeiras', name: 'Botas Ligeiras', kind: 'accessory', stack: 1, icon: 'boots', color: '#8a5a3a',
   desc: '+12% de velocidade de movimento.', equip: { slot: 'accessory', speed: 0.12 } });
 add({ id: 'amuleto_verdejante', name: 'Amuleto Verdejante', kind: 'accessory', stack: 1, icon: 'amulet', color: '#60d070',
